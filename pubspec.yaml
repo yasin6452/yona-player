@@ -17,6 +17,9 @@ dependencies:
   permission_handler: 11.3.1
   provider: ^6.1.0
   shared_preferences: ^2.5.0
+  # جزیره‌ی پویا (اعلان شناور دور دوربین) — فقط اندروید؛ ازش با
+  # Platform.isAndroid محافظت می‌شود.
+  flutter_overlay_window: ^1.0.2
 
 dev_dependencies:
   flutter_test:

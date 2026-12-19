@@ -6,6 +6,7 @@ import '../core/app_colors.dart';
 import '../core/app_info.dart';
 import '../core/dark_mode.dart';
 import '../core/formatters.dart';
+import '../services/island_service.dart';
 import '../state/library_provider.dart';
 import '../state/player_provider.dart';
 import '../widgets/blob.dart';
@@ -13,6 +14,7 @@ import '../widgets/capsule_button.dart';
 import '../widgets/liquid_slider.dart';
 import '../widgets/neu_button.dart';
 import '../widgets/neu_card.dart';
+import '../widgets/neu_switch.dart';
 import '../widgets/progress_ring.dart';
 import 'drive_screen.dart';
 
@@ -154,8 +156,8 @@ class SettingsScreen extends StatelessWidget {
             const _ThemeModeCard(),
             const SizedBox(height: 16),
 
-            // ---- اعلان پخش ----
-            const _NotificationCard(),
+            // ---- اعلان، پس‌زمینه و جزیره‌ی پویا ----
+            const _PlaybackHealthCard(),
             const SizedBox(height: 16),
 
             // ---- حالت رانندگی ----
@@ -491,19 +493,21 @@ class _ThemeModeCard extends StatelessWidget {
 }
 
 // ======================================================================
-// وضعیت اعلان پخش (نوار اعلان گوشی)
+// اعلان پخش + پخش در پس‌زمینه + جزیره‌ی پویا
 // ======================================================================
 
-class _NotificationCard extends StatefulWidget {
-  const _NotificationCard();
+class _PlaybackHealthCard extends StatefulWidget {
+  const _PlaybackHealthCard();
 
   @override
-  State<_NotificationCard> createState() => _NotificationCardState();
+  State<_PlaybackHealthCard> createState() => _PlaybackHealthCardState();
 }
 
-class _NotificationCardState extends State<_NotificationCard>
+class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
     with WidgetsBindingObserver {
-  PermissionStatus? _status;
+  PermissionStatus? _notif;
+  bool _batteryExempt = false;
+  bool _overlayGranted = false;
 
   @override
   void initState() {
@@ -520,32 +524,61 @@ class _NotificationCardState extends State<_NotificationCard>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // بعد از برگشتن از تنظیمات گوشی وضعیت را دوباره بخوان
+    // بعد از برگشتن از تنظیمات گوشی وضعیت‌ها را دوباره بخوان
     if (state == AppLifecycleState.resumed) _refresh();
   }
 
   Future<void> _refresh() async {
     try {
-      final s = await Permission.notification.status;
-      if (mounted) setState(() => _status = s);
+      final n = await Permission.notification.status;
+      final b = await Permission.ignoreBatteryOptimizations.isGranted;
+      final o = await IslandService.isOverlayPermissionGranted();
+      if (mounted) {
+        setState(() {
+          _notif = n;
+          _batteryExempt = b;
+          _overlayGranted = o;
+        });
+      }
     } catch (_) {}
   }
 
-  Future<void> _enable() async {
+  Future<void> _fixNotification() async {
     try {
-      var s = await Permission.notification.request();
+      final s = await Permission.notification.request();
       if (!s.isGranted) {
-        // قبلاً رد شده؛ فقط از تنظیمات گوشی می‌شود روشنش کرد
+        // قبلاً «رد» انتخاب شده؛ فقط از تنظیمات گوشی روشن می‌شود
         await openAppSettings();
-        s = await Permission.notification.status;
       }
-      if (mounted) setState(() => _status = s);
+      await _refresh();
+    } catch (_) {}
+  }
+
+  Future<void> _fixBattery() async {
+    try {
+      await Permission.ignoreBatteryOptimizations.request();
+      await _refresh();
+    } catch (_) {}
+  }
+
+  Future<void> _fixOverlay() async {
+    try {
+      final granted = await IslandService.requestOverlayPermission();
+      if (granted) {
+        // همین حالا اگر موزیک پخش می‌شود جزیره ظاهر شود
+        if (mounted) {
+          final island = context.read<IslandService>();
+          await island.setEnabled(island.enabled);
+        }
+      }
+      await _refresh();
     } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
-    final granted = _status?.isGranted ?? false;
+    final island = context.watch<IslandService>();
+    final notifOk = _notif?.isGranted ?? false;
 
     return NeuCard(
       style: NeuStyle.raised,
@@ -556,29 +589,165 @@ class _NotificationCardState extends State<_NotificationCard>
         children: [
           const _SectionTitle(
             icon: Icons.notifications_active_rounded,
-            title: 'اعلان پخش',
+            title: 'اعلان و پخش در پس‌زمینه',
           ),
           const SizedBox(height: 6),
-          Text(
-            granted
-                ? 'اعلان فعال است؛ هنگام پخش، آهنگ و دکمه‌های کنترل در نوار اعلان گوشی دیده می‌شود.'
-                : 'اعلان خاموش است؛ برای دیدن آهنگ در حال پخش و دکمه‌های کنترل در نوار اعلان، آن را روشن کنید. '
-                    'روی گوشی‌های شیائومی: تنظیمات ← اعلان‌ها ← yona Player.',
-            style: const TextStyle(
+          const Text(
+            'برای دیدن آهنگ در نوار اعلان، کنترل از صفحه‌ی قفل و ادامه‌ی پخش '
+            'پس از خروج از اپ، این سه مورد را روشن نگه دارید.',
+            style: TextStyle(
               fontSize: 12,
               height: 1.8,
               color: AppColors.inkSecondary,
             ),
           ),
-          if (!granted) ...[
-            const SizedBox(height: 14),
-            CapsuleButton(
-              label: 'روشن کردن اعلان',
-              icon: Icons.notifications_rounded,
-              height: 46,
-              fontSize: 13.5,
-              onTap: _enable,
+          const SizedBox(height: 10),
+
+          // ---- ۱) اعلان پخش ----
+          _HealthRow(
+            icon: notifOk
+                ? Icons.check_circle_rounded
+                : Icons.notifications_off_rounded,
+            ok: notifOk,
+            title: 'اعلان پخش (نوار اعلان گوشی)',
+            subtitle: notifOk
+                ? 'فعال — آهنگ و دکمه‌های کنترل در نوار اعلان دیده می‌شود.'
+                : 'خاموش — روی شیائومی/هیپر‌‌او‌اس حتماً روشنش کنید.',
+            action: notifOk
+                ? null
+                : CapsuleButton(
+                    label: 'روشن کردن',
+                    icon: Icons.notifications_rounded,
+                    height: 40,
+                    fontSize: 12.5,
+                    onTap: _fixNotification,
+                  ),
+          ),
+
+          // ---- ۲) استثنای بهینه‌سازی باتری ----
+          _HealthRow(
+            icon: _batteryExempt
+                ? Icons.battery_saver_rounded
+                : Icons.battery_alert_rounded,
+            ok: _batteryExempt,
+            title: 'پخش بی‌وقفه در پس‌زمینه',
+            subtitle: _batteryExempt
+                ? 'حالت بهینه‌سازی باتری برای یونا استثنا شده است.'
+                : 'بدون این استثنا، MIUI/HyperOS با خاموش‌شدن صفحه پخش را می‌بندد.',
+            action: _batteryExempt
+                ? null
+                : CapsuleButton(
+                    label: 'استثنا دادن',
+                    icon: Icons.battery_saver_rounded,
+                    height: 40,
+                    fontSize: 12.5,
+                    onTap: _fixBattery,
+                  ),
+          ),
+
+          // ---- ۳) جزیره‌ی پویا (دور دوربین) ----
+          _HealthRow(
+            icon: Icons.bubble_chart_rounded,
+            ok: island.enabled && _overlayGranted,
+            title: 'جزیره‌ی پویا (دور دوربین)',
+            subtitle: _overlayGranted
+                ? 'کپسول شناور حبابی با تم یونا دور دوربین — حتی بیرون از اپ. '
+                    'ضربه: پخش/توقف · دوبارضربه: بعدی · نگه‌داشتن: قبلی.'
+                : 'برای نمایش روی دیگر اپ‌ها، مجوز «نمایش روی صفحه» لازم است.',
+            trailing: NeuSwitch(
+              value: island.enabled,
+              onChanged: (v) async {
+                await island.setEnabled(v);
+                // IslandService اطلاع‌رسانی نمی‌کند؛ رابط را دستی تازه کن
+                if (mounted) setState(() {});
+                if (v && !_overlayGranted) await _fixOverlay();
+              },
             ),
+            action: (_overlayGranted || !island.enabled)
+                ? null
+                : CapsuleButton(
+                    label: 'دادن مجوز نمایش',
+                    icon: Icons.layers_rounded,
+                    height: 40,
+                    fontSize: 12.5,
+                    onTap: _fixOverlay,
+                  ),
+          ),
+
+          const SizedBox(height: 6),
+          const Text(
+            'نکته‌ی شیائومی/هیپر‌او‌اس: تنظیمات گوشی ← اعلان‌ها ← yona Player ← '
+            'همه‌ی اعلان‌ها روشن؛ و در «مصرف باتری» حالت «بدون محدودیت» را انتخاب کنید.',
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.9,
+              color: AppColors.inkSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// ردیف وضعیت با دکمه/سوییچ.
+class _HealthRow extends StatelessWidget {
+  const _HealthRow({
+    required this.icon,
+    required this.ok,
+    required this.title,
+    required this.subtitle,
+    this.action,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final bool ok;
+  final String title;
+  final String subtitle;
+  final Widget? action;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Icon(icon, size: 20, color: ok ? AppColors.accent : AppColors.inkSecondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    height: 1.7,
+                    color: AppColors.inkSecondary,
+                  ),
+                ),
+                if (action != null) ...[
+                  const SizedBox(height: 8),
+                  action!,
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 10),
+            trailing!,
           ],
         ],
       ),

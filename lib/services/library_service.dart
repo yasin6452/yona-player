@@ -24,14 +24,11 @@ class LibraryService {
     }
   }
 
-  /// مجوز موزیک (اجباری) + مجوز اعلان (برای کنترل پخش در نوتیفیکیشن).
+  /// مجوز موزیک (اجباری) — مجوز اعلان جداگانه و قبل از راه‌اندازی سرویس
+  /// پخش در main() درخواست می‌شود (PermissionsService) تا اعلان پخش از
+  /// اول کار کند.
   Future<bool> _ensurePermissions() async {
     try {
-      // اعلان پخش (اندروید ۱۳+)؛ رد شدنش مانع پخش نیست.
-      if (await Permission.notification.isDenied) {
-        await Permission.notification.request();
-      }
-
       // اندروید ۱۳+: READ_MEDIA_AUDIO ؛ نسخه‌های پایین‌تر: READ_EXTERNAL_STORAGE
       var status = await Permission.audio.request();
       if (!status.isGranted) {

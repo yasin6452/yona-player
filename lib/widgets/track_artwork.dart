@@ -9,6 +9,7 @@ import '../core/app_colors.dart';
 import '../models/track.dart';
 import '../core/dark_mode.dart';
 import 'blob.dart';
+import 'bubble_orbit.dart';
 
 /// کش حافظه‌ی کاورها — جلوی بارگذاری دوباره (و در نتیجه چشمک زدن) را می‌گیرد.
 ///
@@ -206,6 +207,9 @@ class EmptyArtwork extends StatelessWidget {
 
 /// کاور زنده: وقتی آهنگ در حال پخش است آرام می‌چرخد، «نفس می‌کشد» و
 /// هاله‌ی نارنجی ملایمی دارد؛ با توقف پخش، نرم می‌ایستد.
+///
+/// [bubbles]: حباب‌های مداری و صعودی امضای تم — فقط برای کاور بزرگ
+/// صفحه‌ی پخش (به‌خاطر همسایگی اشیای بریده‌شونده در بقیه‌ی جاها خاموش است).
 class PlayingArtwork extends StatefulWidget {
   const PlayingArtwork({
     super.key,
@@ -214,6 +218,7 @@ class PlayingArtwork extends StatefulWidget {
     this.size = 48,
     this.glow = true,
     this.rotate = true,
+    this.bubbles = false,
   });
 
   final Track track;
@@ -228,6 +233,9 @@ class PlayingArtwork extends StatefulWidget {
   /// چرخش آرام کاور.
   final bool rotate;
 
+  /// حباب‌های مداری/صعودی دور کاور (صفحه‌ی پخش).
+  final bool bubbles;
+
   @override
   State<PlayingArtwork> createState() => _PlayingArtworkState();
 }
@@ -241,6 +249,10 @@ class _PlayingArtworkState extends State<PlayingArtwork>
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 2400),
+  );
+  late final AnimationController _orbit = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 8),
   );
 
   @override
@@ -262,8 +274,10 @@ class _PlayingArtworkState extends State<PlayingArtwork>
     if (widget.playing) {
       if (widget.rotate) _spin.repeat();
       _pulse.repeat(reverse: true);
+      if (widget.bubbles) _orbit.repeat();
     } else {
       _spin.stop(); // زاویه‌ی فعلی حفظ می‌شود
+      _orbit.stop();
       _pulse.animateTo(
         0,
         duration: const Duration(milliseconds: 450),
@@ -276,6 +290,7 @@ class _PlayingArtworkState extends State<PlayingArtwork>
   void dispose() {
     _spin.dispose();
     _pulse.dispose();
+    _orbit.dispose();
     super.dispose();
   }
 
@@ -284,11 +299,18 @@ class _PlayingArtworkState extends State<PlayingArtwork>
     final size = widget.size;
 
     return AnimatedBuilder(
-      animation: Listenable.merge(<Listenable>[_spin, _pulse]),
+      animation: Listenable.merge(<Listenable>[_spin, _pulse, _orbit]),
       // خود کاور هر فریم دوباره ساخته نمی‌شود
       child: TrackArtwork(track: widget.track, size: size),
       builder: (context, child) {
         final b = Curves.easeInOut.transform(_pulse.value);
+        final artwork = Transform.scale(
+          scale: 1 + 0.035 * b,
+          child: Transform.rotate(
+            angle: _spin.value * 2 * math.pi,
+            child: child,
+          ),
+        );
         return SizedBox(
           width: size,
           height: size,
@@ -315,13 +337,50 @@ class _PlayingArtworkState extends State<PlayingArtwork>
                     ),
                   ),
                 ),
-              Transform.scale(
-                scale: 1 + 0.035 * b,
-                child: Transform.rotate(
-                  angle: _spin.value * 2 * math.pi,
-                  child: child,
+              artwork,
+              // حباب‌های مداری (عقب→جلو دور کاور) + حباب‌های صعودی —
+              // فقط وقتی پخش جریان دارد، با محوشدن نرم در pause.
+              if (widget.bubbles)
+                Positioned.fill(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(
+                      end: widget.playing ? 1.0 : 0.0,
+                    ),
+                    duration: const Duration(milliseconds: 450),
+                    curve: Curves.easeOut,
+                    builder: (context, fade, _) => Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.center,
+                      children: [
+                        Positioned.fill(
+                          child: RisingBubbles(
+                            size: size,
+                            t: _pulse.value,
+                            opacity: 0.9 * fade,
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: BubbleOrbit(
+                            size: size,
+                            t: _orbit.value,
+                            pulse: b,
+                            front: false,
+                            opacity: fade,
+                          ),
+                        ),
+                        Positioned.fill(
+                          child: BubbleOrbit(
+                            size: size,
+                            t: _orbit.value,
+                            pulse: b,
+                            front: true,
+                            opacity: fade,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
-              ),
             ],
           ),
         );

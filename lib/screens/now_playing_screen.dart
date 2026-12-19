@@ -12,6 +12,7 @@ import '../widgets/peanut_controls.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/sheets.dart';
 import '../widgets/track_artwork.dart';
+import '../widgets/track_switch_fx.dart';
 
 /// صفحه‌ی تمام‌صف پخش: کاور حبابی داخل حلقه‌ی پیشرفت + سیک مایع
 /// + کنترل‌های مذاب + ابزارها (علاقه‌مندی، پلی‌لیست، سرعت، خواب).
@@ -131,62 +132,70 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       style: NeuStyle.dark,
       radius: 40,
       padding: const EdgeInsets.all(22),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          StreamBuilder<Duration>(
-            stream: player.positionStream,
-            builder: (context, snap) {
-              final pos = snap.data ?? Duration.zero;
-              final total = track.duration;
-              final progress = total.inMilliseconds == 0
-                  ? 0.0
-                  : (pos.inMilliseconds / total.inMilliseconds)
-                      .clamp(0.0, 1.0);
-              return FittedBox(
-                fit: BoxFit.scaleDown,
-                child: ProgressRing(
-                  size: 228,
-                  progress: _dragValue ?? progress,
-                  stroke: 7,
-                  showTicks: false,
-                  showHand: false,
-                  child: Hero(
-                    tag: 'currentArtwork',
-                    child: PlayingArtwork(
-                      track: track,
-                      playing: player.isPlaying,
-                      size: 168,
+      // صحنه‌ی «حباب‌ترکی»: با هر تعویض آهنگ، محتوای قبلی با انفجار
+      // حباب بیرون پرتاب می‌شود و محتوای جدید با چشمک فنری وارد می‌شود.
+      child: TrackSwitchStage(
+        trackKey: track.id,
+        direction: player.switchDirection,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StreamBuilder<Duration>(
+              stream: player.positionStream,
+              builder: (context, snap) {
+                final pos = snap.data ?? Duration.zero;
+                final total = track.duration;
+                final progress = total.inMilliseconds == 0
+                    ? 0.0
+                    : (pos.inMilliseconds / total.inMilliseconds)
+                        .clamp(0.0, 1.0);
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: ProgressRing(
+                    size: 228,
+                    progress: _dragValue ?? progress,
+                    stroke: 7,
+                    showTicks: false,
+                    showHand: false,
+                    child: Hero(
+                      tag: 'currentArtwork',
+                      child: PlayingArtwork(
+                        track: track,
+                        playing: player.isPlaying,
+                        size: 168,
+                        // حباب‌های مداری/صعودی دور کاور — امضای تم
+                        bubbles: true,
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 18),
-          Text(
-            track.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              color: AppColors.onDark,
+                );
+              },
             ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            track.artist,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 12.5,
-              color: AppColors.onDarkSecondary,
+            const SizedBox(height: 18),
+            Text(
+              track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 19,
+                fontWeight: FontWeight.w700,
+                color: AppColors.onDark,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 5),
+            Text(
+              track.artist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.onDarkSecondary,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

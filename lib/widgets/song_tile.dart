@@ -6,6 +6,8 @@ import '../core/formatters.dart';
 import '../models/track.dart';
 import '../state/library_provider.dart';
 import '../state/player_provider.dart';
+import 'blob.dart';
+import 'playing_indicator.dart';
 import 'sheets.dart';
 import 'track_artwork.dart';
 
@@ -39,83 +41,126 @@ class SongTile extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(20),
           onTap: onPlay,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              color: isCurrent
-                  ? AppColors.recessed.withValues(alpha: 0.8)
-                  : Colors.transparent,
-            ),
-            child: Row(
-              children: [
-                Stack(
+          child: Stack(
+            clipBehavior: Clip.none,
+            fit: StackFit.passthrough,
+            alignment: AlignmentDirectional.center,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 260),
+                curve: Curves.easeOut,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  color: isCurrent
+                      ? AppColors.recessed.withValues(alpha: 0.9)
+                      : Colors.transparent,
+                  // ته‌رنگ نارنجیِ ملایم فقط برای ردیف جاری
+                  gradient: isCurrent
+                      ? LinearGradient(
+                          begin: Alignment.centerRight,
+                          end: Alignment.centerLeft,
+                          colors: [
+                            AppColors.accent.withValues(alpha: 0.14),
+                            AppColors.accent.withValues(alpha: 0.03),
+                          ],
+                        )
+                      : null,
+                ),
+                child: Row(
                   children: [
-                    TrackArtwork(track: track, size: 46),
-                    if (isCurrent && player.isPlaying)
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.35),
+                    _currentArtworkOverlay(player),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color:
+                                  isCurrent ? AppColors.accent : AppColors.ink,
+                            ),
                           ),
-                          child: const Icon(
-                            Icons.graphic_eq_rounded,
-                            color: Colors.white,
-                            size: 18,
+                          const SizedBox(height: 2),
+                          Text(
+                            '${track.artist}${track.album.isEmpty ? '' : ' · ${track.album}'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.inkSecondary,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      formatDuration(track.duration),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    if (trailing != null) trailing!,
+                    _MenuButton(
+                      track: track,
+                      isFavorite: fav,
+                    ),
                   ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: isCurrent
-                              ? AppColors.accent
-                              : AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${track.artist}${track.album.isEmpty ? '' : ' · ${track.album}'}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: AppColors.inkSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
+              ),
+              // کپسول «مایع» لبه‌ی شروع — نشان ضربان‌دار آهنگ جاری
+              if (isCurrent)
+                Positioned.directional(
+                  textDirection: Directionality.of(context),
+                  start: 2,
+                  child: _LiquidTab(playing: player.isPlaying),
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  formatDuration(track.duration),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.inkSecondary,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                if (trailing != null) trailing!,
-                _MenuButton(
-                  track: track,
-                  isFavorite: fav,
-                ),
-              ],
-            ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  /// کاور + پرده‌ی تیره‌ی «ردیف جاری» با اکولایزر (شکل حباب رعایت می‌شود).
+  Widget _currentArtworkOverlay(PlayerProvider player) {
+    final seed = track.id % 997 + 5;
+    return Stack(
+      children: [
+        TrackArtwork(track: track, size: 46),
+        if (isCurrent)
+          Positioned.fill(
+            child: ClipPath(
+              clipper: BlobClipper(seed: seed),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                child: Container(
+                  key: ValueKey<bool>(player.isPlaying),
+                  decoration: BoxDecoration(
+                    color: AppColors.charcoal.withValues(
+                      alpha: player.isPlaying ? 0.42 : 0.30,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: EqualizerBars(
+                    size: 18,
+                    playing: player.isPlaying,
+                    dimmed: true,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -193,4 +238,47 @@ void _toast(BuildContext context, String message) {
         duration: const Duration(milliseconds: 1400),
       ),
     );
+}
+
+/// کپسول «مایع» لبه‌ی ردیف جاری — مثل قطره‌ی رنگ نارنجی، با ضربان
+/// پخش بالا و پایین می‌رود؛ در pause کوتاه و ساکن می‌ماند.
+class _LiquidTab extends StatefulWidget {
+  const _LiquidTab({required this.playing});
+
+  final bool playing;
+
+  @override
+  State<_LiquidTab> createState() => _LiquidTabState();
+}
+
+class _LiquidTabState extends State<_LiquidTab>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1300),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, _) {
+        final b = Curves.easeInOut.transform(_pulse.value);
+        return Container(
+          width: 4,
+          height: widget.playing ? 24 + 10 * b : 16,
+          decoration: const ShapeDecoration(
+            gradient: AppColors.accentGradient,
+            shape: StadiumBorder(),
+          ),
+        );
+      },
+    );
+  }
 }

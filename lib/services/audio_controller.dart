@@ -28,6 +28,10 @@ class AudioController extends BaseAudioHandler {
   /// ترک جاری برای مصرف UI.
   final ValueNotifier<Track?> currentTrack = ValueNotifier<Track?>(null);
 
+  /// جهت آخرین تعویض ترک: +۱ = آهنگ بعدی، -۱ = قبلی.
+  /// برای انیمیشن جهت‌دارِ «حباب‌ترکی» در UI مصرف می‌شود.
+  final ValueNotifier<int> transitionDirection = ValueNotifier<int>(1);
+
   /// بارگذار کاور برای اعلان سیستم؛ از بیرون (LibraryService) تزریق می‌شود.
   Future<Uint8List?> Function(int trackId)? artworkLoader;
 
@@ -50,6 +54,14 @@ class AudioController extends BaseAudioHandler {
     player.shuffleModeEnabledStream.listen((_) => _broadcast());
     player.loopModeStream.listen((_) => _broadcast());
     player.playingStream.listen((_) => _broadcast());
+
+    // با جدا شدن هدفون از جک، پخش مثل همه‌ی پلیرها متوقف شود
+    try {
+      final session = await AudioSession.instance;
+      session.becomingNoisyEventStream.listen((_) {
+        player.pause();
+      });
+    } catch (_) {}
 
     // همگام‌سازی ترک جاری با UI و اعلان
     player.sequenceStateStream.listen((state) {
@@ -144,6 +156,8 @@ class AudioController extends BaseAudioHandler {
   /// پرش به اندیس مشخص صف (از UI — مثلاً شیت «صف پخش»).
   Future<void> jumpTo(int index) async {
     if (index < 0 || index >= queueTracks.length) return;
+    transitionDirection.value =
+        index >= (player.currentIndex ?? 0) ? 1 : -1;
     try {
       await player.seek(Duration.zero, index: index);
       await player.play();
@@ -167,6 +181,7 @@ class AudioController extends BaseAudioHandler {
 
   @override
   Future<void> skipToNext() async {
+    transitionDirection.value = 1;
     try {
       await player.seekToNext();
     } catch (e) {
@@ -176,6 +191,7 @@ class AudioController extends BaseAudioHandler {
 
   @override
   Future<void> skipToPrevious() async {
+    transitionDirection.value = -1;
     try {
       await player.seekToPrevious();
     } catch (e) {

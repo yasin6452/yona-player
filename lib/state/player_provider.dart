@@ -7,6 +7,7 @@ import 'package:just_audio/just_audio.dart' show LoopMode;
 
 import '../models/track.dart';
 import '../services/audio_controller.dart';
+import '../services/permissions_service.dart';
 import '../services/preferences_service.dart';
 
 /// حالت تکرار برای UI (نامش عمداً با RepeatMode خود فلاتر فرق دارد).
@@ -33,6 +34,9 @@ class PlayerProvider extends ChangeNotifier {
   double get volume => controller.player.volume;
   double get speed => controller.player.speed;
   List<Track> get queue => controller.queueTracks;
+
+  /// جهت آخرین تعویض ترک (+۱ بعدی / -۱ قبلی) برای انیمیشن‌های جهت‌دار.
+  int get switchDirection => controller.transitionDirection.value;
 
   RepeatState get repeatMode {
     switch (controller.player.loopMode) {
@@ -121,8 +125,17 @@ class PlayerProvider extends ChangeNotifier {
     List<Track> tracks, {
     int startIndex = 0,
     bool shuffle = false,
-  }) =>
-      controller.playQueue(tracks, startIndex: startIndex, shuffle: shuffle);
+  }) {
+    // سلامت پخش: مجوز اعلان (نوار اعلان + کنترل از قفل صفحه) و
+    // استثنای باتری (دوام سرویس در پس‌زمینه روی MIUI/HyperOS).
+    unawaited(PermissionsService.instance.ensureNotificationForPlayback());
+    unawaited(PermissionsService.instance.ensureBatteryExemption());
+    return controller.playQueue(
+      tracks,
+      startIndex: startIndex,
+      shuffle: shuffle,
+    );
+  }
 
   Future<void> playNext(Track track) => controller.playNext(track);
 

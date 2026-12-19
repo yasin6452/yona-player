@@ -7,12 +7,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/dark_mode.dart';
+import 'overlay/island_app.dart' show runYonaIsland;
 import 'services/audio_controller.dart';
+import 'services/island_service.dart';
 import 'services/library_service.dart';
+import 'services/permissions_service.dart';
 import 'services/preferences_service.dart';
 import 'state/library_provider.dart';
 import 'state/player_provider.dart';
 import 'state/playlists_provider.dart';
+
+/// کلید ناوبری ریشه — برای نمایش دیالوگ‌های مجوز از دل سرویس‌ها
+/// (بدون BuildContext). باید پیش از runApp مقداردهی شود.
+final GlobalKey<NavigatorState> rootNavigatorKey =
+    GlobalKey<NavigatorState>();
+
+/// نقطه‌ی ورود موتور دوم: اورلی «جزیره‌ی پویا» دور دوربین.
+/// این تابع باید سطح‌بالا در همین کتابخانه (main) باشد تا
+/// flutter_overlay_window بتواند در ایزوله‌ی جدا اجرایش کند.
+@pragma('vm:entry-point')
+void overlayMain() {
+  runYonaIsland();
+}
 
 /// صفحه‌ی نمایش خطا (به‌جای صفحه‌ی سفید) برای عیب‌یابی.
 class _StartupErrorApp extends StatelessWidget {
@@ -61,10 +77,19 @@ Future<void> main() async {
       final preferences = PreferencesService(prefs);
       final library = LibraryService();
 
+      // مجوزهای «سلامت پخش»: اعلان (نوار اعلان/قفل) و استثنای باتری
+      // (دوام پخش در پس‌زمینه روی MIUI/HyperOS).
+      PermissionsService.init(
+        preferences: preferences,
+        navigatorKey: rootNavigatorKey,
+      );
+      await PermissionsService.instance.ensureNotificationAtStartup();
+
       // راه‌اندازی سرویس پخش (اعلان اندروید + کنترل از هدفون)
       final audio = await AudioService.init(
         builder: () => AudioController()..artworkLoader = library.artworkBytes,
-        config: const AudioServiceConfig(
+        // (بدون const: ارزیابی ثابتِ Color در برخی نسخه‌های آنالایزر خطا می‌دهد)
+        config: AudioServiceConfig(
           androidNotificationChannelId: 'com.example.lull_player.playback',
           androidNotificationChannelName: 'پخش موزیک',
           androidNotificationChannelDescription:
@@ -72,13 +97,20 @@ Future<void> main() async {
           // آیکن تک‌رنگ کوچک نوار اعلان
           androidNotificationIcon: 'drawable/ic_stat_yona',
           notificationColor: Color(0xFFFF7A45),
-          // اعلان با توقف موقت پخش نماند و با لمس، اپ باز شود
-          androidNotificationOngoing: false,
+          // اعلان «چسبیده» می‌ماند: نه سوایپ می‌شود (که سرویس را می‌کشد)
+          // و نه با توقف موقت حذف می‌شود.
+          androidNotificationOngoing: true,
           androidStopForegroundOnPause: false,
           androidNotificationClickStartsActivity: true,
           androidShowNotificationBadge: true,
         ),
       );
+
+      // جزیره‌ی پویا (اورلی دور دوربین) — بعد از سرویس پخش.
+      final island = IslandService(
+        controller: audio,
+        preferences: preferences,
+      )..start();
 
       runApp(
         MultiProvider(
@@ -89,6 +121,7 @@ Future<void> main() async {
             Provider<LibraryService>.value(value: library),
             Provider<PreferencesService>.value(value: preferences),
             Provider<AudioController>.value(value: audio),
+            Provider<IslandService>.value(value: island),
             ChangeNotifierProvider(
               create: (_) => PlayerProvider(
                 controller: audio,

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'core/app_colors.dart';
 import 'core/dark_mode.dart';
+import 'main.dart' show rootNavigatorKey;
 import 'screens/shell_screen.dart';
 
 /// ریشه‌ی اپلیکیشن Lull.
@@ -13,6 +14,8 @@ class LullApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      // ناوبر ریشه — دیالوگ‌های مجوز از دل سرویس‌ها از این کلید نمایش می‌یابند.
+      navigatorKey: rootNavigatorKey,
       title: 'yona Player',
       debugShowCheckedModeBanner: false,
       // کل اپ راست‌به‌چپ (فارسی)

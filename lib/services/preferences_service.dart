@@ -19,6 +19,11 @@ class PreferencesService {
   static const _kSpeed = 'lull.speed';
   static const _kThemeMode = 'yona.theme_mode';
 
+  // ---- پرچم‌های «یک بار پرسیده‌شده» برای مجوزها (کلید عمومی) ----
+  static const String kNotifAskedKey = 'yona.perm.notif_asked';
+  static const String kBatteryAskedKey = 'yona.perm.battery_asked';
+  static const String kOverlayAskedKey = 'yona.perm.overlay_asked';
+
   // ---- علاقه‌مندی‌ها ----
   List<Track> loadFavorites() => _loadTrackList(_kFavorites);
 
@@ -79,6 +84,18 @@ class PreferencesService {
 
   Future<void> saveThemeModeIndex(int index) =>
       _prefs.setInt(_kThemeMode, index);
+
+  // ---- جزیره‌ی پویا (پیش‌فرض: روشن) ----
+  bool loadIslandEnabled() => _prefs.getBool('yona.island.enabled') ?? true;
+
+  Future<void> saveIslandEnabled(bool value) =>
+      _prefs.setBool('yona.island.enabled', value);
+
+  // ---- پرچم‌های «یک بار پرسیده‌شده» برای مجوزها ----
+  bool loadPermissionAsked(String key) => _prefs.getBool(key) ?? false;
+
+  Future<void> savePermissionAsked(String key, {required bool value}) =>
+      _prefs.setBool(key, value);
 
   // ---- ابزار داخلی ----
   List<Track> _loadTrackList(String key) {
