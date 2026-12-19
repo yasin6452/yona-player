@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  آیکن‌های اعلان فقط با «نام» (متن) از داخل کد صدا زده می‌شوند، پس بیلد release
+  آن‌ها را «بلااستفاده» فرض می‌کند و حذف می‌کند؛ نتیجه: اعلان پخش ساخته نمی‌شود.
+  این فایل جلوی حذفشان را می‌گیرد.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_yona,@drawable/ic_shuffle_on,@drawable/ic_shuffle_off,@drawable/ic_repeat_off,@drawable/ic_repeat_all,@drawable/ic_repeat_one,@drawable/ic_launcher_monochrome,@mipmap/ic_launcher*"
+    tools:shrinkMode="lax" />

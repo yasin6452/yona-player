@@ -1,0 +1,211 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+
+import '../models/track.dart';
+import '../services/audio_controller.dart';
+import '../services/library_service.dart';
+import '../services/preferences_service.dart';
+
+enum LibraryStatus { loading, noPermission, empty, ready }
+
+enum SortMode { recent, title, artist, album }
+
+/// کتابخانه‌ی آهنگ‌ها: اسکن، جستجو، مرتب‌سازی، علاقه‌مندی‌ها و تاریخچه.
+class LibraryProvider extends ChangeNotifier with WidgetsBindingObserver {
+  LibraryProvider({
+    required this.library,
+    required this.preferences,
+    required this.controller,
+  }) {
+    _favorites = preferences.loadFavorites();
+    _favoriteIds.addAll(_favorites.map((t) => t.id));
+    _recents = preferences.loadRecents();
+    _playCounts = preferences.loadPlayCounts();
+    controller.currentTrack.addListener(_onTrackChanged);
+    load();
+
+    // اسکن خودکار: با برگشت به اپ و هر چند ثانیه (وقتی اپ جلوی چشم است)
+    WidgetsBinding.instance.addObserver(this);
+    _autoScan = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (_foreground) refresh();
+    });
+  }
+
+  Timer? _autoScan;
+  bool _foreground = true;
+  bool _refreshing = false;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
+    if (_foreground) refresh();
+  }
+
+  /// اسکن بی‌صدا: بدون نمایش «در حال خواندن» و بدون پنجره‌ی مجوز.
+  /// آهنگ‌های تازه‌دانلودشده خودکار به لیست اضافه می‌شوند.
+  Future<void> refresh() async {
+    if (_refreshing || status == LibraryStatus.loading) return;
+    _refreshing = true;
+    try {
+      final (tracks, granted) = await library.loadTracks(askPermission: false);
+      if (!granted) {
+        // کاربر هنوز مجوز نداده؛ همان پیام «مجوز» می‌ماند
+        return;
+      }
+      final changed = tracks.length != allTracks.length ||
+          !_sameIds(tracks, allTracks) ||
+          status != LibraryStatus.ready && tracks.isNotEmpty;
+      if (!changed) return;
+      allTracks = tracks;
+      status = tracks.isEmpty ? LibraryStatus.empty : LibraryStatus.ready;
+      notifyListeners();
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  static bool _sameIds(List<Track> a, List<Track> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
+  }
+
+  final LibraryService library;
+  final PreferencesService preferences;
+  final AudioController controller;
+
+  List<Track> allTracks = <Track>[];
+  LibraryStatus status = LibraryStatus.loading;
+
+  // ---- جستجو و مرتب‌سازی ----
+  String _query = '';
+  String get query => _query;
+  SortMode sortMode = SortMode.recent;
+  bool favoritesOnly = false;
+
+  // ---- علاقه‌مندی‌ها ----
+  List<Track> _favorites = <Track>[];
+  final Set<int> _favoriteIds = <int>{};
+
+  List<Track> get favorites => List<Track>.unmodifiable(_favorites);
+
+  bool isFavorite(int id) => _favoriteIds.contains(id);
+
+  // ---- تاریخچه ----
+  List<Track> _recents = <Track>[];
+  List<Track> get recents => List<Track>.unmodifiable(_recents);
+
+  Map<int, int> _playCounts = <int, int>{};
+  int playCountOf(int id) => _playCounts[id] ?? 0;
+
+  // ------------------------------------------------------------------
+
+  /// اسکن/به‌روزرسانی کتابخانه.
+  Future<void> load() async {
+    status = LibraryStatus.loading;
+    notifyListeners();
+
+    final (tracks, granted) = await library.loadTracks();
+    allTracks = tracks;
+
+    if (!granted) {
+      status = LibraryStatus.noPermission;
+    } else if (tracks.isEmpty) {
+      status = LibraryStatus.empty;
+    } else {
+      status = LibraryStatus.ready;
+    }
+    notifyListeners();
+  }
+
+  void setQuery(String value) {
+    _query = value.trim();
+    notifyListeners();
+  }
+
+  void setSort(SortMode mode) {
+    sortMode = mode;
+    notifyListeners();
+  }
+
+  void setFavoritesOnly(bool value) {
+    favoritesOnly = value;
+    notifyListeners();
+  }
+
+  /// لیست نهایی برای نمایش (فیلتر + جستجو + مرتب‌سازی).
+  List<Track> get visibleTracks {
+    Iterable<Track> list = allTracks;
+    if (favoritesOnly) {
+      list = list.where((t) => _favoriteIds.contains(t.id));
+    }
+    final q = _query.toLowerCase();
+    if (q.isNotEmpty) {
+      list = list.where(
+        (t) =>
+            t.title.toLowerCase().contains(q) ||
+            t.artist.toLowerCase().contains(q) ||
+            t.album.toLowerCase().contains(q),
+      );
+    }
+    final sorted = list.toList();
+    switch (sortMode) {
+      case SortMode.title:
+        sorted.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+      case SortMode.artist:
+        sorted.sort(
+          (a, b) => a.artist.toLowerCase().compareTo(b.artist.toLowerCase()),
+        );
+      case SortMode.album:
+        sorted.sort(
+          (a, b) => a.album.toLowerCase().compareTo(b.album.toLowerCase()),
+        );
+      case SortMode.recent:
+        sorted.sort((a, b) => b.dateAdded.compareTo(a.dateAdded));
+    }
+    return sorted;
+  }
+
+  Future<void> toggleFavorite(Track track) async {
+    if (_favoriteIds.contains(track.id)) {
+      _favorites.removeWhere((t) => t.id == track.id);
+      _favoriteIds.remove(track.id);
+    } else {
+      _favorites.insert(0, track);
+      _favoriteIds.add(track.id);
+    }
+    await preferences.saveFavorites(_favorites);
+    notifyListeners();
+  }
+
+  /// با هر تعویض ترک: تاریخچه و شمارنده‌ی پخش را به‌روز کن.
+  void _onTrackChanged() {
+    final track = controller.currentTrack.value;
+    if (track == null) return;
+
+    _recents = _recents.where((t) => t.id != track.id).toList()
+      ..insert(0, track);
+    if (_recents.length > 50) {
+      _recents = _recents.sublist(0, 50);
+    }
+    _playCounts[track.id] = (_playCounts[track.id] ?? 0) + 1;
+
+    preferences.saveRecents(_recents);
+    preferences.savePlayCounts(_playCounts);
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _autoScan?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    controller.currentTrack.removeListener(_onTrackChanged);
+    super.dispose();
+  }
+}
