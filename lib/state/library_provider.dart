@@ -6,6 +6,7 @@ import '../models/track.dart';
 import '../services/audio_controller.dart';
 import '../services/library_service.dart';
 import '../services/preferences_service.dart';
+import '../widgets/track_artwork.dart' show ArtworkCache;
 
 enum LibraryStatus { loading, noPermission, empty, ready }
 
@@ -101,6 +102,62 @@ class LibraryProvider extends ChangeNotifier with WidgetsBindingObserver {
   Map<int, int> _playCounts = <int, int>{};
   int playCountOf(int id) => _playCounts[id] ?? 0;
 
+  /// آخرین ترکی که برایش تاریخچه/شمارنده ثبت شد — جلوی شمارش دوباره‌ی
+  /// همان آهنگ (مثلاً بعد از ویرایش اطلاعات یا rebuild) را می‌گیرد.
+  int? _lastHandledTrackId;
+
+  // ------------------------------------------------------------------
+  // ویرایش / حذف دائمی آهنگ
+  // ------------------------------------------------------------------
+
+  /// بعد از «ویرایش اطلاعات/کاور» فایل: نسخه‌ی تازه جای قدیمی در
+  /// کتابخانه، علاقه‌مندی‌ها و تاریخچه می‌نشیند؛ صف پخش و اعلان هم
+  /// هم‌زمان می‌شوند.
+  Future<void> applyTrackEdit(Track updated) async {
+    final i = allTracks.indexWhere((t) => t.id == updated.id);
+    if (i != -1) allTracks[i] = updated;
+
+    final fi = _favorites.indexWhere((t) => t.id == updated.id);
+    if (fi != -1) _favorites[fi] = updated;
+
+    final ri = _recents.indexWhere((t) => t.id == updated.id);
+    if (ri != -1) _recents[ri] = updated;
+
+    await preferences.saveFavorites(_favorites);
+    await preferences.saveRecents(_recents);
+
+    // کاور قدیمی در حافظه‌ی اپ و اعلان اندروید کش شده؛ بی‌اعتبار کن
+    ArtworkCache.clear(updated.id);
+    await controller.invalidateNotificationArtwork(updated.id);
+
+    controller.applyTrackEdit(updated);
+    notifyListeners();
+  }
+
+  /// بعد از «حذف دائمی» فایل از حافظه: از همه‌ی لیست‌ها و صف پخش پاک می‌شود.
+  /// اگر همان آهنگ در حال پخش بود، پخش‌کننده خودش به آهنگ بعدی می‌رود
+  /// (یا می‌ایستد اگر صف خالی شد).
+  Future<void> removeTrack(Track track) async {
+    allTracks.removeWhere((t) => t.id == track.id);
+    _favorites.removeWhere((t) => t.id == track.id);
+    _favoriteIds.remove(track.id);
+    _recents.removeWhere((t) => t.id == track.id);
+    _playCounts.remove(track.id);
+    if (_lastHandledTrackId == track.id) _lastHandledTrackId = null;
+
+    await preferences.saveFavorites(_favorites);
+    await preferences.saveRecents(_recents);
+    await preferences.savePlayCounts(_playCounts);
+
+    ArtworkCache.clear(track.id);
+    await controller.handleTrackDeleted(track);
+    notifyListeners();
+  }
+
+  /// لیست «گوش دوباره» صفحه‌ی خانه — تا ۸ آهنگ اخیر.
+  List<Track> get homeRecents =>
+      List<Track>.unmodifiable(_recents.take(8));
+
   // ------------------------------------------------------------------
 
   /// اسکن/به‌روزرسانی کتابخانه.
@@ -187,6 +244,9 @@ class LibraryProvider extends ChangeNotifier with WidgetsBindingObserver {
   void _onTrackChanged() {
     final track = controller.currentTrack.value;
     if (track == null) return;
+    // همان ترک؟ فقط رفرش رابط کاربری، نه شمارش دوباره
+    if (_lastHandledTrackId == track.id) return;
+    _lastHandledTrackId = track.id;
 
     _recents = _recents.where((t) => t.id != track.id).toList()
       ..insert(0, track);

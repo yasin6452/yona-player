@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,7 +8,7 @@ import '../core/app_colors.dart';
 import '../models/track.dart';
 import '../core/dark_mode.dart';
 import 'blob.dart';
-import 'bubble_orbit.dart';
+import 'bubble_cover.dart';
 
 /// کش حافظه‌ی کاورها — جلوی بارگذاری دوباره (و در نتیجه چشمک زدن) را می‌گیرد.
 ///
@@ -37,6 +36,12 @@ class ArtworkCache {
     final value = _bytes.remove(id);
     _bytes[id] = value;
     return value;
+  }
+
+  /// بی‌اعتبارکردن کش (بعد از ویرایش/تعویض کاور یا حذف آهنگ).
+  static void clear(int id) {
+    _bytes.remove(id);
+    _pending.remove(id);
   }
 
   static Future<Uint8List?> load(int id) {
@@ -67,8 +72,9 @@ class ArtworkCache {
 }
 
 /// کاور آهنگ در قالب حباب مایع:
-/// اگر آهنگ آرت‌ورک داشته باشد تصویر (برش‌خورده به شکل حباب) و وگرنه
-/// گرادیان نارنجی + آیکون نت.
+/// اگر آهنگ آرت‌ورک داشته باشد تصویر و وگرنه گرادیان نارنجی + آیکون نت.
+/// [circular] = برش دایره‌ای (برای «حباب صابون» در پخش‌کننده‌ی بزرگ)؛
+/// پیش‌فرض برشِ حبابیِ ارگانیک امضای تم است.
 class TrackArtwork extends StatefulWidget {
   const TrackArtwork({
     super.key,
@@ -76,6 +82,7 @@ class TrackArtwork extends StatefulWidget {
     this.size = 48,
     this.fallbackIcon = true,
     this.iconSize,
+    this.circular = false,
   });
 
   final Track track;
@@ -84,6 +91,9 @@ class TrackArtwork extends StatefulWidget {
   /// نمایش آیکون نت روی کاور جایگزین.
   final bool fallbackIcon;
   final double? iconSize;
+
+  /// برش دایره‌ای (حباب صابون) به‌جای حباب ارگانیک.
+  final bool circular;
 
   @override
   State<TrackArtwork> createState() => _TrackArtworkState();
@@ -155,25 +165,35 @@ class _TrackArtworkState extends State<TrackArtwork> {
       );
     }
 
+    // اگر کاور از کش آمد، بدون انیمیشن و فوراً؛ فقط بارگذاری تازه نرم ظاهر می‌شود.
+    final switcher = AnimatedSwitcher(
+      duration: _fromCache
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      child: SizedBox(
+        key: ValueKey<bool>(_bytes != null),
+        width: size,
+        height: size,
+        child: content,
+      ),
+    );
+
+    // برش: دایره‌ی کامل (حباب صابون) یا حباب ارگانیکِ امضای تم
+    final Widget clipped = widget.circular
+        ? ClipOval(
+            clipBehavior: Clip.antiAlias,
+            child: switcher,
+          )
+        : ClipPath(
+            clipper: BlobClipper(seed: _seed),
+            child: switcher,
+          );
+
     return UndoDark(
       child: SizedBox(
-      width: size,
-      height: size,
-      child: ClipPath(
-        clipper: BlobClipper(seed: _seed),
-        // اگر کاور از کش آمد، بدون انیمیشن و فوراً؛ فقط بارگذاری تازه نرم ظاهر می‌شود.
-        child: AnimatedSwitcher(
-          duration: _fromCache
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          child: SizedBox(
-            key: ValueKey<bool>(_bytes != null),
-            width: size,
-            height: size,
-            child: content,
-          ),
-        ),
-      ),
+        width: size,
+        height: size,
+        child: clipped,
       ),
     );
   }
@@ -205,12 +225,12 @@ class EmptyArtwork extends StatelessWidget {
   }
 }
 
-/// کاور زنده: وقتی آهنگ در حال پخش است آرام می‌چرخد، «نفس می‌کشد» و
-/// هاله‌ی نارنجی ملایمی دارد؛ با توقف پخش، نرم می‌ایستد.
+/// کاور زنده‌ی «حباب صابون» — نمایِ همه‌ی مصرف‌کننده‌ها (مینی‌پلیر،
+/// کارت آلبوم خانه، صفحه‌ی پخش). پیاده‌سازی کامل در [BubbleCover] است.
 ///
-/// [bubbles]: حباب‌های مداری و صعودی امضای تم — فقط برای کاور بزرگ
+/// [bubbles]: قطره‌های مداری و صعودی امضای تم — فقط برای کاور بزرگ
 /// صفحه‌ی پخش (به‌خاطر همسایگی اشیای بریده‌شونده در بقیه‌ی جاها خاموش است).
-class PlayingArtwork extends StatefulWidget {
+class PlayingArtwork extends StatelessWidget {
   const PlayingArtwork({
     super.key,
     required this.track,
@@ -225,166 +245,27 @@ class PlayingArtwork extends StatefulWidget {
 
   /// آیا آهنگ در حال پخش است؟
   final bool playing;
+
   final double size;
 
-  /// هاله‌ی نارنجی نبض‌دار پشت کاور.
+  /// هاله‌ی نارنجی نبض‌دار پشت حباب.
   final bool glow;
 
-  /// چرخش آرام کاور.
+  /// چرخش آرام تصویر داخل حباب.
   final bool rotate;
 
-  /// حباب‌های مداری/صعودی دور کاور (صفحه‌ی پخش).
+  /// قطره‌های مداری/صعودی دور حباب (صفحه‌ی پخش).
   final bool bubbles;
 
   @override
-  State<PlayingArtwork> createState() => _PlayingArtworkState();
-}
-
-class _PlayingArtworkState extends State<PlayingArtwork>
-    with TickerProviderStateMixin {
-  late final AnimationController _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 28),
-  );
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2400),
-  );
-  late final AnimationController _orbit = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 8),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _sync();
-  }
-
-  @override
-  void didUpdateWidget(covariant PlayingArtwork oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.playing != widget.playing ||
-        oldWidget.rotate != widget.rotate) {
-      _sync();
-    }
-  }
-
-  void _sync() {
-    if (widget.playing) {
-      if (widget.rotate) _spin.repeat();
-      _pulse.repeat(reverse: true);
-      if (widget.bubbles) _orbit.repeat();
-    } else {
-      _spin.stop(); // زاویه‌ی فعلی حفظ می‌شود
-      _orbit.stop();
-      _pulse.animateTo(
-        0,
-        duration: const Duration(milliseconds: 450),
-        curve: Curves.easeOut,
-      );
-    }
-  }
-
-  @override
-  void dispose() {
-    _spin.dispose();
-    _pulse.dispose();
-    _orbit.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final size = widget.size;
-
-    return AnimatedBuilder(
-      animation: Listenable.merge(<Listenable>[_spin, _pulse, _orbit]),
-      // خود کاور هر فریم دوباره ساخته نمی‌شود
-      child: TrackArtwork(track: widget.track, size: size),
-      builder: (context, child) {
-        final b = Curves.easeInOut.transform(_pulse.value);
-        final artwork = Transform.scale(
-          scale: 1 + 0.035 * b,
-          child: Transform.rotate(
-            angle: _spin.value * 2 * math.pi,
-            child: child,
-          ),
-        );
-        return SizedBox(
-          width: size,
-          height: size,
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.center,
-            children: [
-              if (widget.glow)
-                Positioned.fill(
-                  child: Transform.scale(
-                    scale: 1 + 0.10 * b,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.accent
-                                .withValues(alpha: 0.30 * b),
-                            blurRadius: size * 0.28,
-                            spreadRadius: size * 0.02 * b,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              artwork,
-              // حباب‌های مداری (عقب→جلو دور کاور) + حباب‌های صعودی —
-              // فقط وقتی پخش جریان دارد، با محوشدن نرم در pause.
-              if (widget.bubbles)
-                Positioned.fill(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(
-                      end: widget.playing ? 1.0 : 0.0,
-                    ),
-                    duration: const Duration(milliseconds: 450),
-                    curve: Curves.easeOut,
-                    builder: (context, fade, _) => Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        Positioned.fill(
-                          child: RisingBubbles(
-                            size: size,
-                            t: _pulse.value,
-                            opacity: 0.9 * fade,
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: BubbleOrbit(
-                            size: size,
-                            t: _orbit.value,
-                            pulse: b,
-                            front: false,
-                            opacity: fade,
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: BubbleOrbit(
-                            size: size,
-                            t: _orbit.value,
-                            pulse: b,
-                            front: true,
-                            opacity: fade,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
+    return BubbleCover(
+      track: track,
+      playing: playing,
+      size: size,
+      glow: glow,
+      rotate: rotate,
+      bubbles: bubbles,
     );
   }
 }

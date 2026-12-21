@@ -51,6 +51,24 @@ class Track {
 
   Duration get duration => Duration(milliseconds: durationMs);
 
+  /// نسخه‌ای با فیلدهای تغییر‌یافته — برای ویرایش اطلاعات آهنگ.
+  Track copyWith({
+    String? title,
+    String? artist,
+    String? album,
+    int? durationMs,
+    String? data,
+  }) =>
+      Track(
+        id: id,
+        title: title ?? this.title,
+        artist: artist ?? this.artist,
+        album: album ?? this.album,
+        durationMs: durationMs ?? this.durationMs,
+        data: data ?? this.data,
+        dateAdded: dateAdded,
+      );
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'id': id,
         'title': title,

@@ -17,6 +17,10 @@ dependencies:
   permission_handler: 11.3.1
   provider: ^6.1.0
   shared_preferences: ^2.5.0
+  # ویرایش تگ‌های فایل موزیک (عنوان/خواننده/آلبوم/کاور) — روی خودِ فایل می‌نویسد
+  audiotags: ^1.4.5
+  # انتخاب کاور تازه از گالری
+  image_picker: ^1.1.2
   # جزیره‌ی پویا (اعلان شناور دور دوربین) — فقط اندروید؛ ازش با
   # Platform.isAndroid محافظت می‌شود.
   flutter_overlay_window: ^1.0.2

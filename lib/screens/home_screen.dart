@@ -8,6 +8,7 @@ import '../core/app_info.dart';
 import '../core/app_shadows.dart';
 import '../core/formatters.dart';
 import '../core/jalali_date.dart';
+import '../screens/now_playing_screen.dart';
 import '../state/library_provider.dart';
 import '../state/player_provider.dart';
 import '../widgets/capsule_button.dart';
@@ -49,10 +50,14 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: 18),
             const _StatusRow(),
             const SizedBox(height: 18),
+            // «گوش دوباره» — در صورتی که چیزی پخش شده باشد
+            const _RecentsStrip(),
+            const SizedBox(height: 18),
             const _DriveCard(),
             const SizedBox(height: 18),
             _BentoGrid(
               favoriteCount: library.favorites.length,
+              totalTracks: library.allTracks.length,
               onOpenFavorites: () {
                 library.setFavoritesOnly(true);
                 onNavigate?.call(1);
@@ -239,17 +244,20 @@ class _HeaderCardState extends State<_HeaderCard> {
               ),
               const SizedBox(width: 10),
               NeuButton(
-                icon: Icons.nights_stay_rounded,
+                icon: Icons.tune_rounded,
                 size: 44,
-                iconSize: 19,
+                iconSize: 20,
                 tooltip: 'تنظیمات',
                 onTap: () => widget.onNavigate?.call(3),
               ),
             ],
           ),
           const SizedBox(height: 16),
-          // قرص «در حال پخش» — بازآفرینی «Current block»
-          NeuCard(
+          // قرص «در حال پخش» — با لمس، صفحه‌ی پخش باز می‌شود
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _openNowPlaying(context, player.currentTrack != null),
+            child: NeuCard(
             style: NeuStyle.recessed,
             radius: 22,
             padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
@@ -296,10 +304,34 @@ class _HeaderCardState extends State<_HeaderCard> {
               ],
             ),
           ),
+          ),
         ],
       ),
     );
   }
+}
+
+/// بازکردن صفحه‌ی پخش — فقط وقتی آهنگی لود شده (وگرنه هیچ).
+void _openNowPlaying(BuildContext context, bool hasTrack) {
+  if (!hasTrack) return;
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()),
+  );
+}
+
+/// اعلان کوتاه تم‌دار.
+void _homeToast(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppColors.charcoal,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        duration: const Duration(milliseconds: 1600),
+      ),
+    );
 }
 
 /// چیپ حالت پخش (معادل تگ «DEEP» طرح مرجع).
@@ -436,12 +468,14 @@ class _DialRow extends StatelessWidget {
 }
 
 /// کارت تیره‌ی آلبوم — تنها عنصر تیره‌ی صفحه، مثل طرح مرجع.
+/// لمس کاور = باز شدن صفحه‌ی پخش؛ حالت خالی = شروع پخش تصادفی.
 class _AlbumCard extends StatelessWidget {
   const _AlbumCard();
 
   @override
   Widget build(BuildContext context) {
     final player = context.watch<PlayerProvider>();
+    final library = context.watch<LibraryProvider>();
     final track = player.currentTrack;
 
     return NeuCard(
@@ -455,36 +489,76 @@ class _AlbumCard extends StatelessWidget {
               // اگر جا کم بود، کاور کوچک می‌شود (به‌جای سرریز روی بقیه‌ی کارت)
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Stack(
-                children: [
-                  if (track != null)
-                    PlayingArtwork(
-                      track: track,
-                      playing: player.isPlaying,
-                      size: 116,
-                    )
-                  else
-                    const EmptyArtwork(size: 116),
-                  // نشان قطره‌ای (مثل بج نارنجی طرح مرجع)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Container(
-                      width: 26,
-                      height: 26,
-                      decoration: const BoxDecoration(
-                        gradient: AppColors.accentGradient,
-                        shape: BoxShape.circle,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (track != null) {
+                      _openNowPlaying(context, true);
+                    } else if (library.allTracks.isNotEmpty) {
+                      player.togglePlay(); // شروع پخش تصادفی کتابخانه
+                    }
+                  },
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (track != null)
+                        Hero(
+                          tag: 'currentArtwork',
+                          child: PlayingArtwork(
+                            track: track,
+                            playing: player.isPlaying,
+                            size: 116,
+                          ),
+                        )
+                      else
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const EmptyArtwork(size: 96),
+                            const SizedBox(height: 10),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: AppColors.accentGlow,
+                                  size: 17,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  library.allTracks.isEmpty
+                                      ? 'کتابخانه آماده نیست'
+                                      : 'برای شروع، لمس کنید',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.onDarkSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      // نشان قطره‌ای (مثل بج نارنجی طرح مرجع)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: const BoxDecoration(
+                            gradient: AppColors.accentGradient,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.music_note_rounded,
+                            size: 14,
+                            color: Colors.white,
+                          ),
+                        ),
                       ),
-                      child: const Icon(
-                        Icons.music_note_rounded,
-                        size: 14,
-                        color: Colors.white,
-                      ),
-                    ),
+                    ],
                   ),
-                ],
-              ),
+                ),
               ),
             ),
           ),
@@ -558,6 +632,16 @@ class _StatusRow extends StatelessWidget {
                       player.togglePlay();
                     } else if (library.allTracks.isNotEmpty) {
                       player.playQueue(library.allTracks, shuffle: true);
+                    } else if (library.status == LibraryStatus.noPermission) {
+                      _homeToast(
+                        context,
+                        'برای خواندن آهنگ‌ها، اجازه‌ی دسترسی به موزیک را بدهید'
+                        ' (تب کتابخانه)',
+                      );
+                    } else if (library.status == LibraryStatus.loading) {
+                      _homeToast(context, '…در حال خواندن آهنگ‌ها');
+                    } else {
+                      _homeToast(context, 'هنوز آهنگی روی گوشی نیست');
                     }
                   },
                 ),
@@ -582,16 +666,127 @@ class _StatusRow extends StatelessWidget {
 }
 
 // --------------------------------------------------------------------
+// «گوش دوباره» — نوار افقی آهنگ‌های اخیر؛ ادامه از همان‌جایی که بود.
+// --------------------------------------------------------------------
+
+class _RecentsStrip extends StatelessWidget {
+  const _RecentsStrip();
+
+  @override
+  Widget build(BuildContext context) {
+    final library = context.watch<LibraryProvider>();
+    final player = context.watch<PlayerProvider>();
+    final recents = library.homeRecents;
+
+    if (recents.isEmpty) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.history_rounded,
+                size: 17,
+                color: AppColors.accent,
+              ),
+              const SizedBox(width: 7),
+              const Text(
+                'گوش دوباره',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.ink,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                '${toFaDigits('${recents.length}')} آهنگ اخیر',
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: AppColors.inkSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 112,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            itemCount: recents.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final track = recents[index];
+              final isCurrent = player.currentTrack?.id == track.id;
+              return GestureDetector(
+                onTap: () => player.playQueue(
+                  recents,
+                  startIndex: index,
+                ),
+                child: NeuCard(
+                  style: isCurrent ? NeuStyle.recessed : NeuStyle.flat,
+                  radius: 22,
+                  width: 92,
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TrackArtwork(track: track, size: 46),
+                      const SizedBox(height: 7),
+                      Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                          color: isCurrent
+                              ? AppColors.accent
+                              : AppColors.ink,
+                        ),
+                      ),
+                      Text(
+                        track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 8.5,
+                          color: AppColors.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// --------------------------------------------------------------------
 // ۴) شبکه‌ی bento پایین
 // --------------------------------------------------------------------
 
 class _BentoGrid extends StatelessWidget {
   const _BentoGrid({
     required this.favoriteCount,
+    required this.totalTracks,
     required this.onOpenFavorites,
   });
 
   final int favoriteCount;
+  final int totalTracks;
   final VoidCallback onOpenFavorites;
 
   @override
@@ -625,6 +820,9 @@ class _BentoGrid extends StatelessWidget {
                 flex: 12,
                 child: _FavoritesCard(
                   count: favoriteCount,
+                  ratio: totalTracks == 0
+                      ? 0.0
+                      : (favoriteCount / totalTracks).clamp(0.0, 1.0),
                   onTap: onOpenFavorites,
                 ),
               ),
@@ -872,9 +1070,16 @@ class _RepeatCard extends StatelessWidget {
 }
 
 class _FavoritesCard extends StatelessWidget {
-  const _FavoritesCard({required this.count, required this.onTap});
+  const _FavoritesCard({
+    required this.count,
+    required this.ratio,
+    required this.onTap,
+  });
 
   final int count;
+
+  /// سهم واقعی علاقه‌مندی‌ها از کل کتابخانه (قبلش عدد تزئینی ثابت بود).
+  final double ratio;
   final VoidCallback onTap;
 
   @override
@@ -889,7 +1094,7 @@ class _FavoritesCard extends StatelessWidget {
           children: [
             ProgressRing(
               size: 56,
-              progress: 0.78,
+              progress: ratio <= 0.01 ? 0.03 : ratio,
               stroke: 5,
               showTicks: false,
               showHand: false,

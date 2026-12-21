@@ -112,6 +112,19 @@ Future<void> main() async {
         preferences: preferences,
       )..start();
 
+      // ساخت دستی providerها تا دکمه‌ی پخش بتواند در اولین ورود به اپ
+      // (وقتی هنوز چیزی لود نشده) کل کتابخانه را شروع کند.
+      final playerProvider = PlayerProvider(
+        controller: audio,
+        preferences: preferences,
+      );
+      final libraryProvider = LibraryProvider(
+        library: library,
+        preferences: preferences,
+        controller: audio,
+      );
+      playerProvider.defaultTracksProvider = () => libraryProvider.allTracks;
+
       runApp(
         MultiProvider(
           providers: [
@@ -122,21 +135,8 @@ Future<void> main() async {
             Provider<PreferencesService>.value(value: preferences),
             Provider<AudioController>.value(value: audio),
             Provider<IslandService>.value(value: island),
-            ChangeNotifierProvider(
-              create: (_) => PlayerProvider(
-                controller: audio,
-                preferences: preferences,
-              ),
-              lazy: false,
-            ),
-            ChangeNotifierProvider(
-              create: (_) => LibraryProvider(
-                library: library,
-                preferences: preferences,
-                controller: audio,
-              ),
-              lazy: false,
-            ),
+            ChangeNotifierProvider.value(value: playerProvider),
+            ChangeNotifierProvider.value(value: libraryProvider),
             ChangeNotifierProvider(
               create: (context) => PlaylistsProvider(
                 preferences: preferences,

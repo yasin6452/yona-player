@@ -153,6 +153,62 @@ class AudioController extends BaseAudioHandler {
     }
   }
 
+  // ------------------------------------------------------------------
+  // ویرایش/حذف فایل آهنگ (از شیت «ویرایش اطلاعات»)
+  // ------------------------------------------------------------------
+
+  /// بعد از ویرایش تگ‌های فایل، نسخه‌ی تازه‌ی ترک جای نسخه‌ی قدیمی را در
+  /// صف می‌گیرد تا UI و اعلان اندروید عنوان/خواننده‌ی جدید را نشان بدهند.
+  void applyTrackEdit(Track updated) {
+    final i = queueTracks.indexWhere((t) => t.id == updated.id);
+    if (i == -1) return;
+    queueTracks[i] = updated;
+    queue.add(queueTracks.map(_mediaItemOf).toList());
+    if (currentTrack.value?.id == updated.id) {
+      currentTrack.value = updated;
+      mediaItem.add(_mediaItemOf(updated));
+      unawaited(_attachNotificationArtwork(updated));
+    }
+  }
+
+  /// کاور کش‌شده‌ی اعلان برای این ترک را پاک می‌کند تا بعد از تعویض کاور،
+  /// اعلان کاور تازه را نشان دهد (نه نسخه‌ی کش‌شده‌ی قبلی را).
+  Future<void> invalidateNotificationArtwork(int trackId) async {
+    try {
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/yona_art_$trackId.jpg');
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
+    final track = currentTrack.value;
+    if (track != null && track.id == trackId) {
+      unawaited(_attachNotificationArtwork(track));
+    }
+  }
+
+  /// حذف دائمی فایل آهنگ از حافظه — صف پخش هم تمیز می‌شود.
+  Future<void> handleTrackDeleted(Track track) async {
+    final i = queueTracks.indexWhere((t) => t.id == track.id);
+    if (i == -1) return;
+    final wasCurrent = currentTrack.value?.id == track.id;
+    queueTracks.removeAt(i);
+    queue.add(queueTracks.map(_mediaItemOf).toList());
+    try {
+      await player.removeAudioSourceAt(i);
+      if (queueTracks.isEmpty) {
+        currentTrack.value = null;
+        mediaItem.add(const MediaItem(id: 'yona_none', title: ''));
+        await player.stop();
+        await stop(); // سرویس و اعلان خاموش شوند
+      } else if (wasCurrent && i >= queueTracks.length) {
+        // آهنگ حذف‌شده آخرینِ صف بود؛ به آهنگ قبلی برگرد و ادامه بده
+        await player.seek(Duration.zero, index: queueTracks.length - 1);
+        await player.play();
+      }
+    } catch (e) {
+      debugPrint('handleTrackDeleted failed: $e');
+    }
+  }
+
   /// پرش به اندیس مشخص صف (از UI — مثلاً شیت «صف پخش»).
   Future<void> jumpTo(int index) async {
     if (index < 0 || index >= queueTracks.length) return;
@@ -203,6 +259,16 @@ class AudioController extends BaseAudioHandler {
   Future<void> stop() async {
     await player.pause();
     await super.stop();
+  }
+
+  /// با بسته‌شدن تسک (رومی کردن از «مشارک‌ها» / آزاماد رام):
+  /// اگر چیزی پخش نمی‌شود سرویس را کامل خاموش می‌کنیم تا اعلانِ بی‌کار
+  /// روی صفحه نماند؛ اگر پخش جریان دارد کاری نمی‌کنیم (استاندارد پخش‌کننده‌ها).
+  @override
+  Future<void> onTaskRemoved() async {
+    if (!player.playing) {
+      await stop();
+    }
   }
 
   /// روشن/خاموش کردن شافل — از سمت UI صدا زده می‌شود.
@@ -330,6 +396,11 @@ class AudioController extends BaseAudioHandler {
         MediaAction.skipToNext,
         MediaAction.skipToPrevious,
       },
+      // ⚠ مهم‌ترین خط کل پروژه:
+      // بدون `playing: true` سمت اندروید هرگز startForeground() را صدا نمی‌زند؛
+      // یعنی نه اعلانی ساخته می‌شود، نه سرویس پیش‌زمینه، نه WakeLock —
+      // دقیقاً علتِ «نوتیف نیامدن» و «قطع‌شدن پخش بعد از چند دقیقه» بود.
+      playing: player.playing,
       // نمای جمع‌شده‌ی اعلان: قبلی، پخش/توقف، بعدی
       androidCompactActionIndices: const <int>[1, 2, 3],
       processingState: _mapProcessingState(player.processingState),

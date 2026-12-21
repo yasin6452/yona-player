@@ -5,6 +5,8 @@ import '../core/app_colors.dart';
 import '../core/formatters.dart';
 import '../state/library_provider.dart';
 import '../state/player_provider.dart';
+import '../widgets/bubble_cover.dart';
+import '../widgets/bubble_pop.dart';
 import '../widgets/liquid_slider.dart';
 import '../widgets/neu_button.dart';
 import '../widgets/neu_card.dart';
@@ -12,7 +14,7 @@ import '../widgets/peanut_controls.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/sheets.dart';
 import '../widgets/track_artwork.dart';
-import '../widgets/track_switch_fx.dart';
+import '../widgets/track_edit_sheet.dart';
 
 /// صفحه‌ی تمام‌صف پخش: کاور حبابی داخل حلقه‌ی پیشرفت + سیک مایع
 /// + کنترل‌های مذاب + ابزارها (علاقه‌مندی، پلی‌لیست، سرعت، خواب).
@@ -53,7 +55,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       const SizedBox(height: 14),
                       _buildPeanut(player),
                       const SizedBox(height: 16),
-                      _buildToolsRow(player, library, track.id),
+                      _buildToolsRow(context, player, library, track.id),
                       const SizedBox(height: 18),
                     ],
                   ),
@@ -132,15 +134,15 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
       style: NeuStyle.dark,
       radius: 40,
       padding: const EdgeInsets.all(22),
-      // صحنه‌ی «حباب‌ترکی»: با هر تعویض آهنگ، محتوای قبلی با انفجار
-      // حباب بیرون پرتاب می‌شود و محتوای جدید با چشمک فنری وارد می‌شود.
-      child: TrackSwitchStage(
-        trackKey: track.id,
-        direction: player.switchDirection,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            StreamBuilder<Duration>(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // صحنه‌ی «حباب بترک»: با هر تعویض آهنگ، حبابِ قدیمی می‌ترکند
+          // (قطره‌ها + حلقه‌های شوک) و حباب آهنگ تازه به‌سرعت باد می‌کند.
+          BubblePopStage(
+            trackKey: track.id,
+            direction: player.switchDirection,
+            child: StreamBuilder<Duration>(
               stream: player.positionStream,
               builder: (context, snap) {
                 final pos = snap.data ?? Duration.zero;
@@ -159,11 +161,11 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     showHand: false,
                     child: Hero(
                       tag: 'currentArtwork',
-                      child: PlayingArtwork(
+                      child: BubbleCover(
                         track: track,
                         playing: player.isPlaying,
                         size: 168,
-                        // حباب‌های مداری/صعودی دور کاور — امضای تم
+                        // قطره‌های مداری/صعودی دور حباب — امضای تم
                         bubbles: true,
                       ),
                     ),
@@ -171,31 +173,28 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                 );
               },
             ),
-            const SizedBox(height: 18),
-            Text(
-              track.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.w700,
-                color: AppColors.onDark,
-              ),
+          ),
+          const SizedBox(height: 18),
+          // تعویض نرم عنوان/خواننده هم‌جهت با دکمه‌ی بعدی/قبلی
+          _AnimatedTrackText(
+            text: track.title,
+            direction: player.switchDirection,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w700,
+              color: AppColors.onDark,
             ),
-            const SizedBox(height: 5),
-            Text(
-              track.artist,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.onDarkSecondary,
-              ),
+          ),
+          const SizedBox(height: 5),
+          _AnimatedTrackText(
+            text: track.artist,
+            direction: player.switchDirection,
+            style: const TextStyle(
+              fontSize: 12.5,
+              color: AppColors.onDarkSecondary,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -259,6 +258,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
   }
 
   Widget _buildToolsRow(
+    BuildContext context,
     PlayerProvider player,
     LibraryProvider library,
     int trackId,
@@ -266,50 +266,109 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     final fav = library.isFavorite(trackId);
     final track = player.currentTrack!;
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        NeuButton(
-          icon: fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          size: 50,
-          iconSize: 21,
-          iconColor: fav ? AppColors.accent : AppColors.inkSecondary,
-          tooltip: 'علاقه‌مندی',
-          onTap: () => library.toggleFavorite(track),
-        ),
-        const SizedBox(width: 12),
-        NeuButton(
-          icon: Icons.playlist_add_rounded,
-          size: 50,
-          iconSize: 22,
-          iconColor: AppColors.inkSecondary,
-          tooltip: 'افزودن به پلی‌لیست',
-          onTap: () => showAddToPlaylistSheet(context, track),
-        ),
-        const SizedBox(width: 12),
-        NeuButton(
-          size: 50,
-          tooltip: 'سرعت پخش',
-          onTap: player.cycleSpeed,
-          child: Text(
-            '${player.speed}×',
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          NeuButton(
+            icon: fav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+            size: 50,
+            iconSize: 21,
+            iconColor: fav ? AppColors.accent : AppColors.inkSecondary,
+            tooltip: 'علاقه‌مندی',
+            onTap: () => library.toggleFavorite(track),
+          ),
+          const SizedBox(width: 12),
+          NeuButton(
+            icon: Icons.edit_rounded,
+            size: 50,
+            iconSize: 20,
+            iconColor: AppColors.inkSecondary,
+            tooltip: 'ویرایش اطلاعات آهنگ',
+            onTap: () => showTrackEditSheet(context, track),
+          ),
+          const SizedBox(width: 12),
+          NeuButton(
+            icon: Icons.playlist_add_rounded,
+            size: 50,
+            iconSize: 22,
+            iconColor: AppColors.inkSecondary,
+            tooltip: 'افزودن به پلی‌لیست',
+            onTap: () => showAddToPlaylistSheet(context, track),
+          ),
+          const SizedBox(width: 12),
+          NeuButton(
+            size: 50,
+            tooltip: 'سرعت پخش',
+            onTap: player.cycleSpeed,
+            child: Text(
+              '${player.speed}×',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 12),
-        NeuButton(
-          icon: Icons.nights_stay_rounded,
-          size: 50,
-          iconSize: 21,
-          iconColor: player.sleepActive ? AppColors.accent : AppColors.inkSecondary,
-          tooltip: 'تایمر خواب',
-          onTap: player.cycleSleepTimer,
-        ),
-      ],
+          const SizedBox(width: 12),
+          NeuButton(
+            icon: Icons.nights_stay_rounded,
+            size: 50,
+            iconSize: 21,
+            iconColor:
+                player.sleepActive ? AppColors.accent : AppColors.inkSecondary,
+            tooltip: 'تایمر خواب',
+            onTap: player.cycleSleepTimer,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// تعویض نرم و جهت‌دارِ متن عنوان/خواننده هنگام عوض شدن آهنگ.
+class _AnimatedTrackText extends StatelessWidget {
+  const _AnimatedTrackText({
+    required this.text,
+    required this.direction,
+    required this.style,
+  });
+
+  final String text;
+  final int direction;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 320),
+      switchInCurve: Curves.easeOutCubic,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        alignment: Alignment.center,
+        children: <Widget?>[
+          ...previousChildren,
+          if (currentChild != null) currentChild,
+        ].cast<Widget>(),
+      ),
+      transitionBuilder: (child, anim) {
+        final dir = direction >= 0 ? 1.0 : -1.0;
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: Offset(0.4 * dir, 0),
+            end: Offset.zero,
+          ).animate(anim),
+          child: FadeTransition(opacity: anim, child: child),
+        );
+      },
+      child: Text(
+        text,
+        key: ValueKey<String>(text),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+        style: style,
+      ),
     );
   }
 }

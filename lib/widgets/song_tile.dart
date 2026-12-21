@@ -10,6 +10,7 @@ import 'blob.dart';
 import 'playing_indicator.dart';
 import 'sheets.dart';
 import 'track_artwork.dart';
+import 'track_edit_sheet.dart';
 
 /// ردیف آهنگ در همه‌ی لیست‌ها (کتابخانه، صف، پلی‌لیست).
 class SongTile extends StatelessWidget {
@@ -195,6 +196,8 @@ class _MenuButton extends StatelessWidget {
             showAddToPlaylistSheet(context, track);
           case 'favorite':
             library.toggleFavorite(track);
+          case 'edit':
+            showTrackEditSheet(context, track);
         }
       },
       itemBuilder: (context) => <PopupMenuEntry<String>>[
@@ -219,6 +222,22 @@ class _MenuButton extends StatelessWidget {
           child: Text(
             isFavorite ? 'حذف از علاقه‌مندی‌ها' : 'افزودن به علاقه‌مندی‌ها',
             style: const TextStyle(fontSize: 13.5),
+          ),
+        ),
+        const PopupMenuDivider(height: 6),
+        const PopupMenuItem(
+          value: 'edit',
+          height: 44,
+          child: Row(
+            children: [
+              Icon(Icons.edit_rounded,
+                  size: 17, color: AppColors.accent),
+              SizedBox(width: 10),
+              Text(
+                'ویرایش اطلاعات · حذف دائمی',
+                style: TextStyle(fontSize: 13.5),
+              ),
+            ],
           ),
         ),
       ],

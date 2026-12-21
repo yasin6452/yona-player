@@ -7,6 +7,8 @@ import '../core/app_info.dart';
 import '../core/dark_mode.dart';
 import '../core/formatters.dart';
 import '../services/island_service.dart';
+import '../services/native_service.dart';
+import '../services/tag_editor_service.dart';
 import '../state/library_provider.dart';
 import '../state/player_provider.dart';
 import '../widgets/blob.dart';
@@ -509,6 +511,13 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
   bool _batteryExempt = false;
   bool _overlayGranted = false;
 
+  // وضعیت واقعی اعلان از دید خود سیستم (مجوز اندروید ۱۳ یکی است؛ این سوئیچ خود گوشی است)
+  bool _systemNotifsEnabled = true;
+  bool _channelBlocked = false;
+
+  // دسترسی کامل به فایل‌ها (برای ویرایش/حذف آهنگ)
+  bool _fullFileAccess = false;
+
   @override
   void initState() {
     super.initState();
@@ -533,11 +542,17 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
       final n = await Permission.notification.status;
       final b = await Permission.ignoreBatteryOptimizations.isGranted;
       final o = await IslandService.isOverlayPermissionGranted();
+      final sysNotif = await NativeService.notificationsEnabled();
+      final blocked = await NativeService.isPlaybackChannelBlocked();
+      final access = await TagEditorService.instance.hasFullAccess();
       if (mounted) {
         setState(() {
           _notif = n;
           _batteryExempt = b;
           _overlayGranted = o;
+          _systemNotifsEnabled = sysNotif;
+          _channelBlocked = blocked;
+          _fullFileAccess = access;
         });
       }
     } catch (_) {}
@@ -580,6 +595,10 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
     final island = context.watch<IslandService>();
     final notifOk = _notif?.isGranted ?? false;
 
+    // اعلان واقعاً روشن است فقط اگر مجوز اندروید، سوئیچ خودِ سیستم و کانالِ
+    // پخش، هر سه درست باشند — دقیقاً همان چیزی که در MIUI گره می‌خورد.
+    final systemOk = notifOk && _systemNotifsEnabled && !_channelBlocked;
+
     return NeuCard(
       style: NeuStyle.raised,
       radius: 30,
@@ -594,7 +613,7 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
           const SizedBox(height: 6),
           const Text(
             'برای دیدن آهنگ در نوار اعلان، کنترل از صفحه‌ی قفل و ادامه‌ی پخش '
-            'پس از خروج از اپ، این سه مورد را روشن نگه دارید.',
+            'پس از خروج از اپ، این موارد را روشن نگه دارید.',
             style: TextStyle(
               fontSize: 12,
               height: 1.8,
@@ -605,22 +624,41 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
 
           // ---- ۱) اعلان پخش ----
           _HealthRow(
-            icon: notifOk
+            icon: systemOk
                 ? Icons.check_circle_rounded
                 : Icons.notifications_off_rounded,
-            ok: notifOk,
+            ok: systemOk,
             title: 'اعلان پخش (نوار اعلان گوشی)',
-            subtitle: notifOk
+            subtitle: systemOk
                 ? 'فعال — آهنگ و دکمه‌های کنترل در نوار اعلان دیده می‌شود.'
-                : 'خاموش — روی شیائومی/هیپر‌‌او‌اس حتماً روشنش کنید.',
-            action: notifOk
+                : (_systemNotifsEnabled && !_channelBlocked
+                    ? 'مجوز اعلان داده نشده — روی «روشن کردن» بزنید.'
+                    : 'سوئیچ اعلانِ خود گوشی خاموش است؛ با دکمه‌ی روبه‌رو '
+                        'آن را در تنظیمات گوشی روشن کنید.'),
+            action: systemOk
                 ? null
-                : CapsuleButton(
-                    label: 'روشن کردن',
-                    icon: Icons.notifications_rounded,
-                    height: 40,
-                    fontSize: 12.5,
-                    onTap: _fixNotification,
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CapsuleButton(
+                        label: 'روشن کردن',
+                        icon: Icons.notifications_rounded,
+                        height: 40,
+                        fontSize: 12.5,
+                        onTap: _fixNotification,
+                      ),
+                      const SizedBox(width: 8),
+                      CapsuleButton(
+                        label: 'تنظیمات اعلان گوشی',
+                        icon: Icons.settings_rounded,
+                        height: 40,
+                        fontSize: 12.5,
+                        onTap: () async {
+                          await NativeService.openAppNotificationSettings();
+                          await _refresh();
+                        },
+                      ),
+                    ],
                   ),
           ),
 
@@ -645,7 +683,33 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
                   ),
           ),
 
-          // ---- ۳) جزیره‌ی پویا (دور دوربین) ----
+          // ---- ۳) ویرایش و حذف دائمی آهنگ ----
+          _HealthRow(
+            icon: _fullFileAccess
+                ? Icons.check_circle_rounded
+                : Icons.folder_off_rounded,
+            ok: _fullFileAccess,
+            title: 'ویرایش و حذف دائمی آهنگ',
+            subtitle: _fullFileAccess
+                ? 'فعال — عنوان/خواننده/آلبوم/کاور را روی خودِ فایل ذخیره '
+                    'می‌کنید و می‌توانید آهنگ را برای همیشه حذف کنید.'
+                : 'برای نوشتن روی فایل موزیک و حذف دائمی آن، «دسترسی به '
+                    'همه‌ی فایل‌ها» لازم است.',
+            action: _fullFileAccess
+                ? null
+                : CapsuleButton(
+                    label: 'دادن دسترسی',
+                    icon: Icons.folder_rounded,
+                    height: 40,
+                    fontSize: 12.5,
+                    onTap: () async {
+                      await TagEditorService.instance.requestFullAccess();
+                      await _refresh();
+                    },
+                  ),
+          ),
+
+          // ---- ۴) جزیره‌ی پویا (دور دوربین) ----
           _HealthRow(
             icon: Icons.bubble_chart_rounded,
             ok: island.enabled && _overlayGranted,
@@ -674,15 +738,42 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
                   ),
           ),
 
-          const SizedBox(height: 6),
+          const SizedBox(height: 10),
           const Text(
-            'نکته‌ی شیائومی/هیپر‌او‌اس: تنظیمات گوشی ← اعلان‌ها ← yona Player ← '
-            'همه‌ی اعلان‌ها روشن؛ و در «مصرف باتری» حالت «بدون محدودیت» را انتخاب کنید.',
+            'نکته‌ی شیائومی/هیپر‌او‌اس: در «مصرف باتری» حالت «بدون محدودیت» را '
+            'انتخاب کنید و «خودراه‌اندازی» را روشن کنید — بدون این دو، حتی با '
+            'استثنای باتری، پس از چند دقیقه قفل‌بودن صفحه، پخش قطع می‌شود.',
             style: TextStyle(
               fontSize: 10.5,
               height: 1.9,
               color: AppColors.inkSecondary,
             ),
+          ),
+          const SizedBox(height: 10),
+
+          // ---- دکمه‌های میان‌بر MIUI ----
+          Row(
+            children: [
+              Expanded(
+                child: CapsuleButton(
+                  label: 'خودراه‌اندازی (MIUI)',
+                  icon: Icons.restart_alt_rounded,
+                  height: 42,
+                  fontSize: 12,
+                  onTap: () => NativeService.openMiuiAutostart(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: CapsuleButton(
+                  label: 'مصرف باتری (MIUI)',
+                  icon: Icons.bolt_rounded,
+                  height: 42,
+                  fontSize: 12,
+                  onTap: () => NativeService.openMiuiBatterySaver(),
+                ),
+              ),
+            ],
           ),
         ],
       ),

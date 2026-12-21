@@ -27,6 +27,12 @@ class PlayerProvider extends ChangeNotifier {
   final AudioController controller;
   final PreferencesService preferences;
 
+  /// منبع «آهنگ‌های پیش‌فرض» برای وقتی که کاربر دکمه‌ی پخش را می‌زند ولی
+  /// هنوز چیزی در پخش‌کننده لود نشده (اولین ورود به اپ): کل کتابخانه
+  /// به‌صورت تصادفی پخش می‌شود — همان رفتار همه‌ی پخش‌کننده‌ها.
+  /// در main() به LibraryProvider وصل می‌شود.
+  List<Track> Function()? defaultTracksProvider;
+
   // ---- وضعیت‌های آینه‌شده ----
   Track? get currentTrack => controller.currentTrack.value;
   bool get isPlaying => controller.player.playing;
@@ -108,8 +114,17 @@ class PlayerProvider extends ChangeNotifier {
   // کنترل‌های پخش
   // ------------------------------------------------------------------
 
-  Future<void> togglePlay() async =>
-      isPlaying ? controller.pause() : controller.play();
+  Future<void> togglePlay() async {
+    // اولین ورود به اپ: هیچ چیزی لود نیست؛ دکمه‌ی پخش بدون این، هیچ کاری
+    // نمی‌کرد. کل کتابخانه (به‌صورت تصادفی) شروع می‌شود.
+    if (currentTrack == null) {
+      final tracks = defaultTracksProvider?.call() ?? const <Track>[];
+      if (tracks.isEmpty) return;
+      await playQueue(tracks, shuffle: true);
+      return;
+    }
+    isPlaying ? await controller.pause() : await controller.play();
+  }
 
   Future<void> pause() => controller.pause();
 
