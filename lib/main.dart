@@ -1,15 +1,15 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/dark_mode.dart';
-import 'overlay/island_app.dart' show runYonaIsland;
 import 'services/audio_controller.dart';
-import 'services/island_service.dart';
+import 'services/download_service.dart';
 import 'services/library_service.dart';
 import 'services/permissions_service.dart';
 import 'services/preferences_service.dart';
@@ -21,14 +21,6 @@ import 'state/playlists_provider.dart';
 /// (بدون BuildContext). باید پیش از runApp مقداردهی شود.
 final GlobalKey<NavigatorState> rootNavigatorKey =
     GlobalKey<NavigatorState>();
-
-/// نقطه‌ی ورود موتور دوم: اورلی «جزیره‌ی پویا» دور دوربین.
-/// این تابع باید سطح‌بالا در همین کتابخانه (main) باشد تا
-/// flutter_overlay_window بتواند در ایزوله‌ی جدا اجرایش کند.
-@pragma('vm:entry-point')
-void overlayMain() {
-  runYonaIsland();
-}
 
 /// صفحه‌ی نمایش خطا (به‌جای صفحه‌ی سفید) برای عیب‌یابی.
 class _StartupErrorApp extends StatelessWidget {
@@ -60,13 +52,16 @@ Future<void> main() async {
   await runZonedGuarded<Future<void>>(() async {
     WidgetsFlutterBinding.ensureInitialized();
 
-    // خطاهای رسم ویجت‌ها را به‌جای صفحه‌ی خالی نشان بده
+    // خطاهای رسم ویجت‌ها را به‌جای صفحه‌ی خالی نشان بده؛
+    // در نسخه‌ی release جزئیات خطا نشان داده نمی‌شود (امنیت).
     ErrorWidget.builder = (details) => Material(
           color: Colors.white,
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Text(
-              details.exceptionAsString(),
+              kDebugMode
+                  ? details.exceptionAsString()
+                  : 'در نمایش این بخش خطایی پیش آمد',
               style: const TextStyle(color: Colors.red, fontSize: 12),
             ),
           ),
@@ -106,12 +101,6 @@ Future<void> main() async {
         ),
       );
 
-      // جزیره‌ی پویا (اورلی دور دوربین) — بعد از سرویس پخش.
-      final island = IslandService(
-        controller: audio,
-        preferences: preferences,
-      )..start();
-
       // ساخت دستی providerها تا دکمه‌ی پخش بتواند در اولین ورود به اپ
       // (وقتی هنوز چیزی لود نشده) کل کتابخانه را شروع کند.
       final playerProvider = PlayerProvider(
@@ -125,6 +114,11 @@ Future<void> main() async {
       );
       playerProvider.defaultTracksProvider = () => libraryProvider.allTracks;
 
+      // مدیر دانلود منابع آنلاین (ملودی فای/سانگ‌سرا) — هر فایل موفق
+      // به Music/Yona می‌رود و کتابخانه خودش را تازه می‌کند.
+      final downloadsProvider = DownloadsProvider()
+        ..onSaved = (path) => libraryProvider.refresh();
+
       runApp(
         MultiProvider(
           providers: [
@@ -134,9 +128,9 @@ Future<void> main() async {
             Provider<LibraryService>.value(value: library),
             Provider<PreferencesService>.value(value: preferences),
             Provider<AudioController>.value(value: audio),
-            Provider<IslandService>.value(value: island),
             ChangeNotifierProvider.value(value: playerProvider),
             ChangeNotifierProvider.value(value: libraryProvider),
+            ChangeNotifierProvider.value(value: downloadsProvider),
             ChangeNotifierProvider(
               create: (context) => PlaylistsProvider(
                 preferences: preferences,
@@ -149,7 +143,12 @@ Future<void> main() async {
         ),
       );
     } catch (e, st) {
-      runApp(_StartupErrorApp('$e\n\n$st'));
+      // در release جزئیات استک درز نمی‌کند — فقط پیام عمومی
+      runApp(
+        _StartupErrorApp(
+          kDebugMode ? '$e\n\n$st' : 'برنامه راه‌اندازی نشد — دوباره امتحان کنید',
+        ),
+      );
     }
   }, (error, stack) {
     debugPrint('Uncaught: $error\n$stack');

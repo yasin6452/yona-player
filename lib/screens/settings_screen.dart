@@ -6,7 +6,6 @@ import '../core/app_colors.dart';
 import '../core/app_info.dart';
 import '../core/dark_mode.dart';
 import '../core/formatters.dart';
-import '../services/island_service.dart';
 import '../services/native_service.dart';
 import '../services/tag_editor_service.dart';
 import '../state/library_provider.dart';
@@ -16,7 +15,6 @@ import '../widgets/capsule_button.dart';
 import '../widgets/liquid_slider.dart';
 import '../widgets/neu_button.dart';
 import '../widgets/neu_card.dart';
-import '../widgets/neu_switch.dart';
 import '../widgets/progress_ring.dart';
 import 'drive_screen.dart';
 
@@ -273,20 +271,20 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 10),
                         const Text(
-                          'طراحی و توسعه',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: AppColors.onDarkSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          kDeveloperName,
-                          textDirection: TextDirection.ltr,
+                          'توسعه توسط Yasin',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                             color: AppColors.accentLight,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          kDeveloperLink,
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppColors.onDarkSecondary,
                           ),
                         ),
                         const SizedBox(height: 10),
@@ -358,25 +356,10 @@ class _SpeedChip extends StatelessWidget {
     final player = context.watch<PlayerProvider>();
     final selected = (player.speed - value).abs() < 0.01;
 
-    return GestureDetector(
+    return _PressChip(
+      selected: selected,
+      label: '$value×',
       onTap: () => player.setSpeed(value),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-        decoration: BoxDecoration(
-          gradient: selected ? AppColors.accentGradient : null,
-          color: selected ? null : AppColors.recessed,
-          borderRadius: BorderRadius.circular(17),
-        ),
-        child: Text(
-          '$value×',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : AppColors.inkSecondary,
-          ),
-        ),
-      ),
     );
   }
 }
@@ -392,22 +375,63 @@ class _SleepOptionChip extends StatelessWidget {
     final selected =
         player.sleepActive && player.sleepSettingMinutes == minutes;
 
-    return GestureDetector(
+    return _PressChip(
+      selected: selected,
+      label: '$minutes دقیقه',
       onTap: () => player.startSleepTimer(minutes),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
-        decoration: BoxDecoration(
-          gradient: selected ? AppColors.accentGradient : null,
-          color: selected ? null : AppColors.recessed,
-          borderRadius: BorderRadius.circular(17),
-        ),
-        child: Text(
-          '$minutes دقیقه',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : AppColors.inkSecondary,
+    );
+  }
+}
+
+/// چیپ لمسی مشترک — چیپ‌های تم با فشردن نرم جمع می‌شوند تا مثل
+/// بقیه‌ی دکمه‌های تم بازخورد لمسی بدهند.
+class _PressChip extends StatefulWidget {
+  const _PressChip({
+    required this.selected,
+    required this.label,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_PressChip> createState() => _PressChipState();
+}
+
+class _PressChipState extends State<_PressChip> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      onTap: widget.onTap,
+      child: AnimatedScale(
+        scale: _pressed ? 0.88 : 1,
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOut,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding:
+              const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+          decoration: BoxDecoration(
+            gradient: widget.selected ? AppColors.accentGradient : null,
+            color: widget.selected ? null : AppColors.recessed,
+            borderRadius: BorderRadius.circular(17),
+          ),
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color:
+                  widget.selected ? Colors.white : AppColors.inkSecondary,
+            ),
           ),
         ),
       ),
@@ -459,32 +483,10 @@ class _ThemeModeCard extends StatelessWidget {
             runSpacing: 8,
             children: [
               for (final m in AppThemeMode.values)
-                GestureDetector(
+                _PressChip(
+                  selected: controller.mode == m,
+                  label: labels[m]!,
                   onTap: () => controller.setMode(m),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 9,
-                    ),
-                    decoration: BoxDecoration(
-                      gradient: controller.mode == m
-                          ? AppColors.accentGradient
-                          : null,
-                      color: controller.mode == m ? null : AppColors.recessed,
-                      borderRadius: BorderRadius.circular(17),
-                    ),
-                    child: Text(
-                      labels[m]!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: controller.mode == m
-                            ? Colors.white
-                            : AppColors.inkSecondary,
-                      ),
-                    ),
-                  ),
                 ),
             ],
           ),
@@ -509,7 +511,6 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
     with WidgetsBindingObserver {
   PermissionStatus? _notif;
   bool _batteryExempt = false;
-  bool _overlayGranted = false;
 
   // وضعیت واقعی اعلان از دید خود سیستم (مجوز اندروید ۱۳ یکی است؛ این سوئیچ خود گوشی است)
   bool _systemNotifsEnabled = true;
@@ -541,7 +542,6 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
     try {
       final n = await Permission.notification.status;
       final b = await Permission.ignoreBatteryOptimizations.isGranted;
-      final o = await IslandService.isOverlayPermissionGranted();
       final sysNotif = await NativeService.notificationsEnabled();
       final blocked = await NativeService.isPlaybackChannelBlocked();
       final access = await TagEditorService.instance.hasFullAccess();
@@ -549,7 +549,6 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
         setState(() {
           _notif = n;
           _batteryExempt = b;
-          _overlayGranted = o;
           _systemNotifsEnabled = sysNotif;
           _channelBlocked = blocked;
           _fullFileAccess = access;
@@ -576,23 +575,8 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
     } catch (_) {}
   }
 
-  Future<void> _fixOverlay() async {
-    try {
-      final granted = await IslandService.requestOverlayPermission();
-      if (granted) {
-        // همین حالا اگر موزیک پخش می‌شود جزیره ظاهر شود
-        if (mounted) {
-          final island = context.read<IslandService>();
-          await island.setEnabled(island.enabled);
-        }
-      }
-      await _refresh();
-    } catch (_) {}
-  }
-
   @override
   Widget build(BuildContext context) {
-    final island = context.watch<IslandService>();
     final notifOk = _notif?.isGranted ?? false;
 
     // اعلان واقعاً روشن است فقط اگر مجوز اندروید، سوئیچ خودِ سیستم و کانالِ
@@ -706,35 +690,6 @@ class _PlaybackHealthCardState extends State<_PlaybackHealthCard>
                       await TagEditorService.instance.requestFullAccess();
                       await _refresh();
                     },
-                  ),
-          ),
-
-          // ---- ۴) جزیره‌ی پویا (دور دوربین) ----
-          _HealthRow(
-            icon: Icons.bubble_chart_rounded,
-            ok: island.enabled && _overlayGranted,
-            title: 'جزیره‌ی پویا (دور دوربین)',
-            subtitle: _overlayGranted
-                ? 'کپسول شناور حبابی با تم یونا دور دوربین — حتی بیرون از اپ. '
-                    'ضربه: پخش/توقف · دوبارضربه: بعدی · نگه‌داشتن: قبلی.'
-                : 'برای نمایش روی دیگر اپ‌ها، مجوز «نمایش روی صفحه» لازم است.',
-            trailing: NeuSwitch(
-              value: island.enabled,
-              onChanged: (v) async {
-                await island.setEnabled(v);
-                // IslandService اطلاع‌رسانی نمی‌کند؛ رابط را دستی تازه کن
-                if (mounted) setState(() {});
-                if (v && !_overlayGranted) await _fixOverlay();
-              },
-            ),
-            action: (_overlayGranted || !island.enabled)
-                ? null
-                : CapsuleButton(
-                    label: 'دادن مجوز نمایش',
-                    icon: Icons.layers_rounded,
-                    height: 40,
-                    fontSize: 12.5,
-                    onTap: _fixOverlay,
                   ),
           ),
 

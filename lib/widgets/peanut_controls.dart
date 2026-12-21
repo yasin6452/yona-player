@@ -22,7 +22,7 @@ class PeanutControls extends StatelessWidget {
   final VoidCallback? onPlayPause;
   final VoidCallback? onNext;
 
-  /// نسخه‌ی کوچک برای کارت آلبوم صفحه‌ی اصلی.
+  /// نسخه‌ی کوچک (اگر لازم شد برای کارت‌های فشرده).
   final bool compact;
 
   @override
@@ -60,29 +60,10 @@ class PeanutControls extends StatelessWidget {
             Positioned(
               left: c.dx - 40,
               top: c.dy - 40,
-              child: GestureDetector(
+              child: _CenterButton(
+                isPlaying: isPlaying,
+                bigRadius: bigR,
                 onTap: onPlayPause,
-                child: SizedBox(
-                  width: 80,
-                  height: 80,
-                  child: Center(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
-                      transitionBuilder: (child, anim) => ScaleTransition(
-                        scale: anim,
-                        child: child,
-                      ),
-                      child: Icon(
-                        isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        key: ValueKey<bool>(isPlaying),
-                        size: bigR * 1.15,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
               ),
             ),
             Positioned(
@@ -142,6 +123,91 @@ class _SideIconState extends State<_SideIcon> {
             color: const Color(0xFF6E7378),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// دکمه‌ی وسط (پخش/توقف): با فشردن به‌صورت ژله‌ای جمع می‌شود و
+/// با رهاکردن فنری بالا می‌آید — مثل دکمه‌های صفحه‌ی «در حال پخش».
+class _CenterButton extends StatefulWidget {
+  const _CenterButton({
+    required this.isPlaying,
+    required this.bigRadius,
+    this.onTap,
+  });
+
+  final bool isPlaying;
+  final double bigRadius;
+  final VoidCallback? onTap;
+
+  @override
+  State<_CenterButton> createState() => _CenterButtonState();
+}
+
+class _CenterButtonState extends State<_CenterButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _press = AnimationController(vsync: this);
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
+
+  void _down() {
+    _press.animateTo(
+      1,
+      duration: const Duration(milliseconds: 110),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _up() {
+    _press.animateBack(
+      0,
+      duration: const Duration(milliseconds: 520),
+      curve: Curves.elasticOut,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _down(),
+      onTapUp: (_) => _up(),
+      onTapCancel: _up,
+      onTap: widget.onTap,
+      child: AnimatedBuilder(
+        animation: _press,
+        builder: (context, _) {
+          final scale = 1 - 0.14 * _press.value;
+          return Transform.scale(
+            scale: scale,
+            child: SizedBox(
+              width: 80,
+              height: 80,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 160),
+                  transitionBuilder: (child, anim) => ScaleTransition(
+                    scale: anim,
+                    child: child,
+                  ),
+                  child: Icon(
+                    widget.isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    key: ValueKey<bool>(widget.isPlaying),
+                    size: widget.bigRadius * 1.15,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

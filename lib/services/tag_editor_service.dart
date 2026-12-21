@@ -43,9 +43,9 @@ class TagEditorService {
     if (!Platform.isAndroid) return true;
     try {
       if (await Permission.manageExternalStorage.isGranted) return true;
-      // Android 10 و پایین‌تر
-      final sdk = await _sdkInt();
-      if (sdk != null && sdk < 30) {
+      // اندروید ۱۰ و پایین‌تر — شماره‌ی API واقعی از کد بومی
+      final sdk = await NativeService.sdkInt();
+      if (sdk > 0 && sdk < 30) {
         return Permission.storage.isGranted;
       }
       return false;
@@ -58,26 +58,17 @@ class TagEditorService {
   Future<bool> requestFullAccess() async {
     if (!Platform.isAndroid) return true;
     try {
-      final sdk = await _sdkInt();
-      if (sdk == null || sdk >= 30) {
-        final s = await Permission.manageExternalStorage.request();
+      final sdk = await NativeService.sdkInt();
+      if (sdk > 0 && sdk < 30) {
+        final s = await Permission.storage.request();
         return s.isGranted;
       }
-      final s = await Permission.storage.request();
+      // اندروید ۱۱+ (یا اگر API معلوم نشد، مسیر مدرن) — پنجره‌ی
+      // «دسترسی به همه‌ی فایل‌ها» تنظیمات گوشی باز می‌شود
+      final s = await Permission.manageExternalStorage.request();
       return s.isGranted;
     } catch (_) {
       return false;
-    }
-  }
-
-  static Future<int?> _sdkInt() async {
-    try {
-      final v = Platform.operatingSystemVersion;
-      // فقط برای تشخیص ۱۱+ لازم است؛ اگر نتوانستیم، مسیر اندروید ۱۱+ را می‌رویم
-      final match = RegExp(r'^(\d+)').firstMatch(v);
-      return match == null ? null : int.tryParse(match.group(1)!);
-    } catch (_) {
-      return null;
     }
   }
 
@@ -178,7 +169,35 @@ class TagEditorService {
   // ------------------------------------------------------------------
 
   /// حذف همیشگی فایل از حافظه‌ی گوشی. خروجی: موفق؟
+  ///
+  /// اول کانال بومی امتحان می‌شود (حذف مستقیم + پاک‌کردن ردیف
+  /// MediaStore — برای فایل‌هایی که خود اپ ساخته بدون مجوز اضافه
+  /// هم جواب می‌دهد)؛ بعد مسیر کلاسیک فایل.
+  ///
+  /// همه‌ی مراحل سقفِ زمانی دارند تا اگر کانال بومی جواب نداد،
+  /// رابط کاربری برای همیشه در حالت «در حال حذف» نماند.
   Future<TagEditResult> deleteTrack(Track track) async {
+    final path = track.data;
+    if (path.isEmpty) {
+      return const TagEditResult(
+        ok: false,
+        message: 'مسیر فایل معتبر نیست',
+      );
+    }
+
+    // مرحله ۱: کانال بومی — حذف مستقیم + پاک‌کردن ردیف MediaStore
+    if (Platform.isAndroid) {
+      try {
+        final ok = await NativeService.deleteFile(path)
+            .timeout(const Duration(seconds: 12));
+        if (ok) {
+          return const TagEditResult(ok: true, message: 'آهنگ حذف شد');
+        }
+      } catch (_) {
+        // پاسخ نیامد یا کانال در دسترس نیست — به مراحل بعدی می‌رویم
+      }
+    }
+
     if (!await hasFullAccess()) {
       return const TagEditResult(
         ok: false,
@@ -186,12 +205,15 @@ class TagEditorService {
       );
     }
     try {
-      final file = File(track.data);
-      if (await file.exists()) {
-        await file.delete();
+      final file = File(path);
+      if (await file.exists().timeout(const Duration(seconds: 5))) {
+        await file.delete().timeout(const Duration(seconds: 8));
       }
       // اسکن مسیرِ خالی، ردیف MediaStore را هم حذف می‌کند
-      await NativeService.scanFile(track.data);
+      try {
+        await NativeService.scanFile(path)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
       return const TagEditResult(ok: true, message: 'آهنگ حذف شد');
     } catch (e) {
       debugPrint('deleteTrack failed: $e');

@@ -6,24 +6,43 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/app_info.dart';
 import '../core/app_shadows.dart';
+import '../core/dark_mode.dart';
 import '../core/formatters.dart';
 import '../core/jalali_date.dart';
-import '../screens/now_playing_screen.dart';
+import '../models/track.dart';
+import 'drive_screen.dart';
+import 'now_playing_screen.dart';
+import 'source_portal_screen.dart';
 import '../state/library_provider.dart';
 import '../state/player_provider.dart';
 import '../widgets/capsule_button.dart';
-import '../widgets/liquid_slider.dart';
 import '../widgets/neu_button.dart';
 import '../widgets/neu_card.dart';
+import '../widgets/online_source_card.dart';
 import '../widgets/peanut_controls.dart';
+import '../widgets/pressable.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/sheets.dart';
-import '../widgets/sleep_ripple.dart';
 import '../widgets/track_artwork.dart';
-import 'drive_screen.dart';
 
-/// صفحه‌ی اصلی — بازآفرینی چیدمان bento طرح مرجع:
-/// هدر + ساعت آنالوگ + کارت تیره‌ی آلبوم + کپسول وضعیت + شبکه‌ی ویجت‌ها.
+/// صفحه‌ی اصلی — **طراحی اولیه (اسکرولی) بازگشت + چینش فشرده‌ی خودکار.**
+///
+/// ساختار، همان طرح اولیه‌ی آشناست (به‌ترتیب از بالا):
+///
+///   ۱) کارت هدر: سلام + تاریخ/ساعت شمسی + قرص «در حال پخش»
+///   ۲) ردیف ساعت: حلقه‌ی پیشرفت با زمان باقی‌مانده + کارت تیره‌ی آلبوم
+///   ۳) ردیف وضعیت: کپسول شروع/ادامه‌ی پخش + دکمه‌ی افزودن
+///   ۴) ردیف ابزارها: حالت رانندگی · تایمر پخش · حالت خواب
+///   ۵) نوار «گوش دوباره»: آهنگ‌های اخیر (اگر پخشی بوده)
+///   ۶) منابع آنلاین: ملودی فای + سانگ‌سرا
+///   ۷) امضای «یونا پلیر — ساخته‌شده و توسعه توسط Yasin»
+///
+/// **چرا این نسخه همیشه دیده می‌شود:** صفحه مثل قبل داخل
+/// `SingleChildScrollView` است — هیچ عنصری هرگز «نامرئی» یا قیچی نمی‌شود؛
+/// اگر جا کم آمد به‌آرامی اسکرول می‌شود (رفتار آشنای قبل). اما چینش با
+/// سه سطح تراکم (به‌اندازه/فشرده/خیلی فشرده) بر اساس ارتفاعِ واقعیِ گوشی
+/// خودکار جمع می‌شود تا روی گوشی‌های معمولی **اصلاً نیاز به اسکرول نباشد** —
+/// نه `FittedBox`، نه ارتفاع ثابت ساختگی؛ فقط اندازه‌های واقعی و ساده.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, this.onNavigate});
 
@@ -33,127 +52,66 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final library = context.watch<LibraryProvider>();
+    final recents = library.homeRecents;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(
-          parent: AlwaysScrollableScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _HeaderCard(onNavigate: onNavigate),
-            const SizedBox(height: 18),
-            const _DialRow(),
-            const SizedBox(height: 18),
-            const _StatusRow(),
-            const SizedBox(height: 18),
-            // «گوش دوباره» — در صورتی که چیزی پخش شده باشد
-            const _RecentsStrip(),
-            const SizedBox(height: 18),
-            const _DriveCard(),
-            const SizedBox(height: 18),
-            _BentoGrid(
-              favoriteCount: library.favorites.length,
-              totalTracks: library.allTracks.length,
-              onOpenFavorites: () {
-                library.setFavoritesOnly(true);
-                onNavigate?.call(1);
-              },
-            ),
-            const SizedBox(height: 22),
-            // امضای سازنده
-            const Center(
-              child: Text(
-                'طراحی و توسعه: $kDeveloperName',
-                textDirection: TextDirection.rtl,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppColors.inkSecondary,
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-          ],
-        ),
-      ),
-    );
-  }
-}
+      body: LayoutBuilder(
+        builder: (context, cons) {
+          // ارتفاع واقعیِ فضای صفحه (پس از مینی‌پلیر و منوی پایین).
+          final h = cons.maxHeight;
 
-// --------------------------------------------------------------------
-// کارت ورود به «حالت رانندگی»
-// --------------------------------------------------------------------
+          // سه سطح تراکم — تا صفحه بدون اسکرول جا شود:
+          //   roomy  (ه >= ۷۳۰): گوشی‌های بلند → نفس‌دار
+          //   mid    (۶۴۰..۷۳۰): بیشترِ گوشی‌ها → فشرده
+          //   tight  (ه < ۶۴۰) : گوشی‌های کوتاه → خیلی فشرده
+          final roomy = h >= 730;
+          final tight = h < 640;
+          final gap = roomy ? 14.0 : (tight ? 8.0 : 10.0);
+          final dialMax = roomy ? 195.0 : (tight ? 145.0 : 155.0);
+          final stripHeight = roomy ? 90.0 : (tight ? 72.0 : 76.0);
 
-class _DriveCard extends StatelessWidget {
-  const _DriveCard();
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => Navigator.of(context).push(DriveScreen.route()),
-      child: NeuCard(
-        style: NeuStyle.raised,
-        radius: 30,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Row(
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                gradient: AppColors.accentGradient,
-                shape: BoxShape.circle,
-                boxShadow: AppShadows.glow(blur: 12),
+          return MediaQuery.withClampedTextScaling(
+            // فونتِ سیستم تا ۱٫۲ برابر — چیدمان نترکد.
+            maxScaleFactor: 1.2,
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
               ),
-              child: const Icon(
-                Icons.directions_car_rounded,
-                color: Colors.white,
-                size: 26,
-              ),
-            ),
-            const SizedBox(width: 14),
-            const Expanded(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'حالت رانندگی',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
+                  _HeaderCard(onNavigate: onNavigate),
+                  SizedBox(height: gap),
+                  _DialRow(maxSide: dialMax),
+                  SizedBox(height: gap),
+                  _StatusRow(compact: tight),
+                  SizedBox(height: gap),
+                  const _FeaturesRow(),
+                  if (recents.isNotEmpty) ...[
+                    SizedBox(height: gap),
+                    _RecentsStrip(
+                      recents: recents,
+                      height: stripHeight,
                     ),
-                  ),
-                  SizedBox(height: 3),
-                  Text(
-                    'دکمه‌های بزرگ، کنترل با کشیدن انگشت، حالت شب',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: AppColors.inkSecondary,
-                    ),
-                  ),
+                  ],
+                  SizedBox(height: gap),
+                  const _OnlineSourcesRow(),
+                  const SizedBox(height: 8),
+                  const _Signature(),
                 ],
               ),
             ),
-            const Icon(
-              Icons.chevron_left_rounded,
-              color: AppColors.inkSecondary,
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 }
 
 // --------------------------------------------------------------------
-// ۱) کارت هدر — مثل «Current block» طرح مرجع
+// ۱) کارت هدر — سلام + تاریخ/ساعت + قرص «در حال پخش»
 // --------------------------------------------------------------------
 
 class _HeaderCard extends StatefulWidget {
@@ -199,10 +157,11 @@ class _HeaderCardState extends State<_HeaderCard> {
 
     return NeuCard(
       style: NeuStyle.raised,
-      radius: 32,
-      padding: const EdgeInsets.all(22),
+      radius: 30,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -210,20 +169,21 @@ class _HeaderCardState extends State<_HeaderCard> {
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       _greeting,
                       style: const TextStyle(
-                        fontSize: 22,
+                        fontSize: 19,
                         fontWeight: FontWeight.w700,
                         color: AppColors.ink,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 3),
                     Text(
                       '${jalali.formatFull(_now)} · ${formatClock(_now)} ${meridiemFa(_now)}',
                       style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 11,
                         color: AppColors.inkSecondary,
                       ),
                     ),
@@ -233,8 +193,8 @@ class _HeaderCardState extends State<_HeaderCard> {
               const SizedBox(width: 8),
               NeuButton(
                 icon: Icons.favorite_rounded,
-                size: 44,
-                iconSize: 19,
+                size: 42,
+                iconSize: 18,
                 iconColor: AppColors.accent,
                 tooltip: 'علاقه‌مندی‌ها',
                 onTap: () {
@@ -242,68 +202,69 @@ class _HeaderCardState extends State<_HeaderCard> {
                   widget.onNavigate?.call(1);
                 },
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
               NeuButton(
                 icon: Icons.tune_rounded,
-                size: 44,
-                iconSize: 20,
+                size: 42,
+                iconSize: 19,
                 tooltip: 'تنظیمات',
                 onTap: () => widget.onNavigate?.call(3),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           // قرص «در حال پخش» — با لمس، صفحه‌ی پخش باز می‌شود
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
+          PressableScale(
+            squash: 0.06,
             onTap: () => _openNowPlaying(context, player.currentTrack != null),
             child: NeuCard(
-            style: NeuStyle.recessed,
-            radius: 22,
-            padding: const EdgeInsets.fromLTRB(16, 12, 10, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'در حال پخش',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: AppColors.inkSecondary,
+              style: NeuStyle.recessed,
+              radius: 20,
+              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'در حال پخش',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            color: AppColors.inkSecondary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        player.currentTrack?.title ?? 'یک آهنگ انتخاب کنید',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.w600,
-                          color: player.currentTrack != null
-                              ? AppColors.ink
-                              : AppColors.inkSecondary,
+                        const SizedBox(height: 2),
+                        Text(
+                          player.currentTrack?.title ?? 'یک آهنگ انتخاب کنید',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: player.currentTrack != null
+                                ? AppColors.ink
+                                : AppColors.inkSecondary,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                _ModeChip(player: player),
-                const SizedBox(width: 8),
-                NeuButton(
-                  icon: player.volume > 0
-                      ? Icons.volume_up_rounded
-                      : Icons.volume_off_rounded,
-                  size: 40,
-                  iconSize: 18,
-                  onTap: player.toggleMute,
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  _ModeChip(player: player),
+                  const SizedBox(width: 8),
+                  NeuButton(
+                    icon: player.volume > 0
+                        ? Icons.volume_up_rounded
+                        : Icons.volume_off_rounded,
+                    size: 36,
+                    iconSize: 16,
+                    onTap: player.toggleMute,
+                  ),
+                ],
+              ),
             ),
-          ),
           ),
         ],
       ),
@@ -351,21 +312,21 @@ class _ModeChip extends StatelessWidget {
         },
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         boxShadow: AppShadows.small(),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 13, color: AppColors.accent),
-          const SizedBox(width: 5),
+          Icon(icon, size: 12, color: AppColors.accent),
+          const SizedBox(width: 4),
           Text(
             label,
             style: const TextStyle(
-              fontSize: 10.5,
+              fontSize: 10,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
             ),
@@ -377,90 +338,94 @@ class _ModeChip extends StatelessWidget {
 }
 
 // --------------------------------------------------------------------
-// ۲) ردیف وسط: ساعت آنالوگ + کارت تیره‌ی آلبوم
+// ۲) ردیف ساعت — حلقه‌ی پیشرفت (زمان باقی‌مانده) + کارت تیره‌ی آلبوم
 // --------------------------------------------------------------------
 
 class _DialRow extends StatelessWidget {
-  const _DialRow();
+  const _DialRow({required this.maxSide});
+
+  /// سقف ارتفاع ردیف — با تراکمِ صفحه تنظیم می‌شود.
+  final double maxSide;
 
   @override
   Widget build(BuildContext context) {
     final player = context.watch<PlayerProvider>();
 
     // ارتفاع ردیف باید مشخص باشد (داخل اسکرول ارتفاع بی‌نهایت است و
-    // کارت آلبوم که Expanded دارد درست چیده نمی‌شد).
+    // کارت آلبوم که Expanded دارد درست چیده نمی‌شد) — همان ترفند قبل.
     return LayoutBuilder(builder: (context, cons) {
-      final side = (cons.maxWidth - 14) * 11 / 20;
+      final side =
+          ((cons.maxWidth - 12) * 11 / 20).clamp(110.0, maxSide).toDouble();
       return SizedBox(
         height: side,
         child: Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          flex: 11,
-          child: AspectRatio(
-            aspectRatio: 1,
-            child: NeuCard(
-              style: NeuStyle.raised,
-              radius: 30,
-              padding: const EdgeInsets.all(10),
-              child: Center(
-                child: StreamBuilder<Duration>(
-                  stream: player.positionStream,
-                  builder: (context, snap) {
-                    final pos = snap.data ?? Duration.zero;
-                    final total =
-                        player.currentTrack?.duration ?? Duration.zero;
-                    final progress = total.inMilliseconds == 0
-                        ? 0.0
-                        : (pos.inMilliseconds / total.inMilliseconds)
-                            .clamp(0.0, 1.0);
-                    var remaining = total - pos;
-                    if (remaining.isNegative) remaining = Duration.zero;
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 11,
+              child: AspectRatio(
+                aspectRatio: 1,
+                child: NeuCard(
+                  style: NeuStyle.raised,
+                  radius: 26,
+                  padding: const EdgeInsets.all(8),
+                  child: Center(
+                    child: StreamBuilder<Duration>(
+                      stream: player.positionStream,
+                      builder: (context, snap) {
+                        final pos = snap.data ?? Duration.zero;
+                        final total =
+                            player.currentTrack?.duration ?? Duration.zero;
+                        final progress = total.inMilliseconds == 0
+                            ? 0.0
+                            : (pos.inMilliseconds / total.inMilliseconds)
+                                .clamp(0.0, 1.0);
+                        var remaining = total - pos;
+                        if (remaining.isNegative) remaining = Duration.zero;
 
-                    return FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: ProgressRing(
-                        size: 205,
-                        progress: progress,
-                        stroke: 11,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              total == Duration.zero
-                                  ? '--:--'
-                                  : formatDuration(remaining),
-                              style: const TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.2,
-                                color: AppColors.ink,
-                              ),
+                        return FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: ProgressRing(
+                            size: 200,
+                            progress: progress,
+                            stroke: 11,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  total == Duration.zero
+                                      ? '--:--'
+                                      : formatDuration(remaining),
+                                  style: const TextStyle(
+                                    fontSize: 25,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.1,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  total == Duration.zero
+                                      ? 'آماده‌ی پخش'
+                                      : 'از ${formatDuration(total)}',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: AppColors.inkSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              total == Duration.zero
-                                  ? 'آماده‌ی پخش'
-                                  : 'از ${formatDuration(total)}',
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AppColors.inkSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
+                          ),
+                        );
+                      },
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 14),
-        const Expanded(flex: 9, child: _AlbumCard()),
-      ],
+            const SizedBox(width: 12),
+            const Expanded(flex: 9, child: _AlbumCard()),
+          ],
         ),
       );
     });
@@ -480,17 +445,18 @@ class _AlbumCard extends StatelessWidget {
 
     return NeuCard(
       style: NeuStyle.dark,
-      radius: 28,
-      padding: const EdgeInsets.all(14),
+      radius: 24,
+      padding: const EdgeInsets.all(10),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             child: Center(
               // اگر جا کم بود، کاور کوچک می‌شود (به‌جای سرریز روی بقیه‌ی کارت)
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
+                child: PressableScale(
+                  squash: 0.08,
                   onTap: () {
                     if (track != null) {
                       _openNowPlaying(context, true);
@@ -507,22 +473,22 @@ class _AlbumCard extends StatelessWidget {
                           child: PlayingArtwork(
                             track: track,
                             playing: player.isPlaying,
-                            size: 116,
+                            size: 104,
                           ),
                         )
                       else
                         Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const EmptyArtwork(size: 96),
-                            const SizedBox(height: 10),
+                            const EmptyArtwork(size: 78),
+                            const SizedBox(height: 6),
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
                                   Icons.play_arrow_rounded,
                                   color: AppColors.accentGlow,
-                                  size: 17,
+                                  size: 15,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
@@ -530,7 +496,7 @@ class _AlbumCard extends StatelessWidget {
                                       ? 'کتابخانه آماده نیست'
                                       : 'برای شروع، لمس کنید',
                                   style: const TextStyle(
-                                    fontSize: 11,
+                                    fontSize: 10.5,
                                     color: AppColors.onDarkSecondary,
                                   ),
                                 ),
@@ -538,20 +504,20 @@ class _AlbumCard extends StatelessWidget {
                             ),
                           ],
                         ),
-                      // نشان قطره‌ای (مثل بج نارنجی طرح مرجع)
+                      // نشان قطره‌ای (بج آهنگ)
                       Positioned(
-                        top: 6,
-                        right: 6,
+                        top: 2,
+                        right: 2,
                         child: Container(
-                          width: 26,
-                          height: 26,
+                          width: 22,
+                          height: 22,
                           decoration: const BoxDecoration(
                             gradient: AppColors.accentGradient,
                             shape: BoxShape.circle,
                           ),
                           child: const Icon(
                             Icons.music_note_rounded,
-                            size: 14,
+                            size: 12,
                             color: Colors.white,
                           ),
                         ),
@@ -562,7 +528,7 @@ class _AlbumCard extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 7),
           Text(
             track == null
                 ? 'yona Player'
@@ -573,19 +539,19 @@ class _AlbumCard extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 11,
+              fontSize: 10.5,
               color: AppColors.onDarkSecondary,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: PeanutControls(
-              compact: true,
               isPlaying: player.isPlaying,
               onPrevious: player.previous,
               onPlayPause: player.togglePlay,
               onNext: player.next,
+              compact: true,
             ),
           ),
         ],
@@ -595,11 +561,13 @@ class _AlbumCard extends StatelessWidget {
 }
 
 // --------------------------------------------------------------------
-// ۳) ردیف وضعیت — کپسول گرادیانی + دکمه‌ی +
+// ۳) ردیف وضعیت — کپسول شروع/ادامه‌ی پخش + دکمه‌ی +
 // --------------------------------------------------------------------
 
 class _StatusRow extends StatelessWidget {
-  const _StatusRow();
+  const _StatusRow({this.compact = false});
+
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -612,11 +580,11 @@ class _StatusRow extends StatelessWidget {
         Expanded(
           child: NeuCard(
             style: NeuStyle.flat,
-            radius: 30,
-            padding: const EdgeInsets.all(6),
+            radius: 24,
+            padding: const EdgeInsets.all(4),
             child: Center(
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
                 child: CapsuleButton(
                   label: player.isPlaying
                       ? 'در حال پخش · ${track?.artist ?? ''}'
@@ -625,8 +593,8 @@ class _StatusRow extends StatelessWidget {
                       ? Icons.pause_rounded
                       : Icons.shuffle_rounded,
                   trailing: player.isPlaying ? const StatusDot() : null,
-                  height: 52,
-                  fontSize: 14,
+                  height: compact ? 42 : 46,
+                  fontSize: compact ? 11.5 : 12.5,
                   onTap: () {
                     if (player.currentTrack != null) {
                       player.togglePlay();
@@ -652,8 +620,8 @@ class _StatusRow extends StatelessWidget {
         const SizedBox(width: 10),
         NeuButton(
           icon: Icons.add_rounded,
-          size: 56,
-          iconSize: 26,
+          size: compact ? 48 : 52,
+          iconSize: 22,
           iconColor: AppColors.accent,
           tooltip: 'افزودن به پلی‌لیست',
           onTap: track != null
@@ -666,22 +634,152 @@ class _StatusRow extends StatelessWidget {
 }
 
 // --------------------------------------------------------------------
-// «گوش دوباره» — نوار افقی آهنگ‌های اخیر؛ ادامه از همان‌جایی که بود.
+// ۴) ردیف ابزارها — حالت رانندگی · تایمر پخش · حالت خواب
 // --------------------------------------------------------------------
 
-class _RecentsStrip extends StatelessWidget {
-  const _RecentsStrip();
+class _FeaturesRow extends StatelessWidget {
+  const _FeaturesRow();
 
   @override
   Widget build(BuildContext context) {
-    final library = context.watch<LibraryProvider>();
     final player = context.watch<PlayerProvider>();
-    final recents = library.homeRecents;
+    final dark = context.watch<DarkModeController>();
 
-    if (recents.isEmpty) return const SizedBox.shrink();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ---- حالت رانندگی ----
+        Expanded(
+          child: _FeatureChip(
+            icon: Icons.directions_car_rounded,
+            label: 'حالت رانندگی',
+            active: false,
+            onTap: () => Navigator.of(context).push(DriveScreen.route()),
+          ),
+        ),
+        const SizedBox(width: 10),
+        // ---- تایمر پخش (خاموشی خودکار) ----
+        Expanded(
+          child: _FeatureChip(
+            icon: Icons.timer_outlined,
+            label: player.sleepActive
+                ? toFaDigits(formatDuration(player.sleepRemaining!))
+                : 'تایمر پخش',
+            active: player.sleepActive,
+            onTap: () {
+              player.cycleSleepTimer();
+              _homeToast(
+                context,
+                player.sleepActive
+                    ? 'تایمر پخش: ${toFaDigits('${player.sleepSettingMinutes}')} دقیقه'
+                    : 'تایمر پخش خاموش شد',
+              );
+            },
+          ),
+        ),
+        const SizedBox(width: 10),
+        // ---- حالت خواب (کم‌نور کردن صفحه) ----
+        Expanded(
+          child: _FeatureChip(
+            icon: Icons.bedtime_rounded,
+            label: 'حالت خواب',
+            active: dark.sleepMode,
+            onTap: () {
+              final turningOn = !dark.sleepMode;
+              dark.setSleepMode(turningOn);
+              _homeToast(
+                context,
+                turningOn
+                    ? 'حالت خواب روشن شد — صفحه کم‌نور می‌شود'
+                    : 'حالت خواب خاموش شد',
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// چیپ ابزار: حباب آیکن + عنوان یک‌خطی — با فشردن ژله‌ای جمع می‌شود.
+class _FeatureChip extends StatelessWidget {
+  const _FeatureChip({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PressableScale(
+      squash: 0.12,
+      onTap: onTap,
+      child: NeuCard(
+        style: NeuStyle.flat,
+        radius: 18,
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 28,
+              height: 28,
+              decoration: BoxDecoration(
+                gradient: active ? AppColors.accentGradient : null,
+                color: active ? null : AppColors.recessed,
+                shape: BoxShape.circle,
+                boxShadow: active
+                    ? AppShadows.glow(blur: 9, offset: 3)
+                    : AppShadows.small(),
+              ),
+              child: Icon(
+                icon,
+                size: 15,
+                color: active ? Colors.white : AppColors.accent,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w600,
+                color: active ? AppColors.ink : AppColors.inkSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// --------------------------------------------------------------------
+// ۵) «گوش دوباره» — نوار افقی آهنگ‌های اخیر؛ ادامه از همان‌جا که بود.
+// --------------------------------------------------------------------
+
+class _RecentsStrip extends StatelessWidget {
+  const _RecentsStrip({required this.recents, this.height = 80});
+
+  final List<Track> recents;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    final player = context.watch<PlayerProvider>();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -689,14 +787,14 @@ class _RecentsStrip extends StatelessWidget {
             children: [
               const Icon(
                 Icons.history_rounded,
-                size: 17,
+                size: 15,
                 color: AppColors.accent,
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 6),
               const Text(
                 'گوش دوباره',
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                   color: AppColors.ink,
                 ),
@@ -705,51 +803,50 @@ class _RecentsStrip extends StatelessWidget {
               Text(
                 '${toFaDigits('${recents.length}')} آهنگ اخیر',
                 style: const TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 10,
                   color: AppColors.inkSecondary,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 8),
         SizedBox(
-          height: 112,
+          height: height,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
             itemCount: recents.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            separatorBuilder: (_, __) => const SizedBox(width: 8),
             itemBuilder: (context, index) {
               final track = recents[index];
               final isCurrent = player.currentTrack?.id == track.id;
-              return GestureDetector(
+              return PressableScale(
+                squash: 0.1,
                 onTap: () => player.playQueue(
                   recents,
                   startIndex: index,
                 ),
                 child: NeuCard(
                   style: isCurrent ? NeuStyle.recessed : NeuStyle.flat,
-                  radius: 22,
-                  width: 92,
-                  padding: const EdgeInsets.all(8),
+                  radius: 18,
+                  width: 82,
+                  padding: const EdgeInsets.all(6),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      TrackArtwork(track: track, size: 46),
-                      const SizedBox(height: 7),
+                      TrackArtwork(track: track, size: 38),
+                      const SizedBox(height: 4),
                       Text(
                         track.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 9.5,
+                          fontSize: 9,
                           fontWeight: FontWeight.w600,
-                          color: isCurrent
-                              ? AppColors.accent
-                              : AppColors.ink,
+                          color: isCurrent ? AppColors.accent : AppColors.ink,
                         ),
                       ),
                       Text(
@@ -758,7 +855,7 @@ class _RecentsStrip extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                          fontSize: 8.5,
+                          fontSize: 8,
                           color: AppColors.inkSecondary,
                         ),
                       ),
@@ -775,368 +872,106 @@ class _RecentsStrip extends StatelessWidget {
 }
 
 // --------------------------------------------------------------------
-// ۴) شبکه‌ی bento پایین
+// ۶) منابع آنلاین — هر دو از طریق وب‌اپ رسمی داخل خود اپ
 // --------------------------------------------------------------------
 
-class _BentoGrid extends StatelessWidget {
-  const _BentoGrid({
-    required this.favoriteCount,
-    required this.totalTracks,
-    required this.onOpenFavorites,
-  });
-
-  final int favoriteCount;
-  final int totalTracks;
-  final VoidCallback onOpenFavorites;
+class _OnlineSourcesRow extends StatelessWidget {
+  const _OnlineSourcesRow();
 
   @override
   Widget build(BuildContext context) {
-    final player = context.watch<PlayerProvider>();
-
-    // ردیف ۱: صدا (عمودی) + تایمر خواب ؛ ردیف ۲: تکرار + علاقه‌مندی‌ها
-    return Column(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 212,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _VolumeCard(player: player),
-              const SizedBox(width: 12),
-              Expanded(child: _SleepCard(player: player)),
-            ],
+        // ملودی فای — وب‌اپ رسمی (pwa.melodify.app) با ورود ماندگار
+        Expanded(
+          child: OnlineSourceCard(
+            title: 'ملودی فای',
+            subtitle: 'پخش و دانلود',
+            icon: Icons.music_note_rounded,
+            color: const Color(0xFF8E5BFF),
+            onTap: () => _openPortal(
+              context,
+              title: 'ملودی فای',
+              homeUrl: 'https://pwa.melodify.app',
+              accentColor: const Color(0xFF8E5BFF),
+              emojiIcon: Icons.music_note_rounded,
+            ),
           ),
         ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 104,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(flex: 10, child: _RepeatCard(player: player)),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 12,
-                child: _FavoritesCard(
-                  count: favoriteCount,
-                  ratio: totalTracks == 0
-                      ? 0.0
-                      : (favoriteCount / totalTracks).clamp(0.0, 1.0),
-                  onTap: onOpenFavorites,
-                ),
-              ),
-            ],
+        const SizedBox(width: 10),
+        // سانگ‌سرا — پورتال وب با ورود ماندگار و شکار دانلود
+        Expanded(
+          child: OnlineSourceCard(
+            title: 'سانگ‌سرا',
+            subtitle: 'موزیک بی‌کلام',
+            icon: Icons.graphic_eq_rounded,
+            color: const Color(0xFF27B5A6),
+            onTap: () => _openPortal(
+              context,
+              title: 'سانگ‌سرا',
+              homeUrl: 'https://songsara.net',
+              accentColor: const Color(0xFF27B5A6),
+              emojiIcon: Icons.graphic_eq_rounded,
+            ),
           ),
         ),
       ],
     );
   }
-}
 
-class _VolumeCard extends StatelessWidget {
-  const _VolumeCard({required this.player});
-
-  final PlayerProvider player;
-
-  @override
-  Widget build(BuildContext context) {
-    return NeuCard(
-      style: NeuStyle.raised,
-      radius: 26,
-      width: 96,
-      padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
-      child: Column(
-        children: [
-          NeuButton(
-            icon: player.volume > 0
-                ? Icons.volume_up_rounded
-                : Icons.volume_off_rounded,
-            size: 34,
-            iconSize: 17,
-            onTap: player.toggleMute,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '${(player.volume * 100).round()}%',
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
-            ),
-          ),
-          const SizedBox(height: 2),
-          const Text(
-            'صدا',
-            style: TextStyle(fontSize: 10.5, color: AppColors.inkSecondary),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: LiquidSlider(
-                  value: player.volume,
-                  onChanged: player.setVolume,
-                  length: 118,
-                  thickness: 24,
-                ),
-              ),
-            ),
-          ),
-        ],
+  static void _openPortal(
+    BuildContext context, {
+    required String title,
+    required String homeUrl,
+    required Color accentColor,
+    required IconData emojiIcon,
+  }) {
+    Navigator.of(context).push(
+      SourcePortalScreen.route(
+        title: title,
+        homeUrl: homeUrl,
+        accentColor: accentColor,
+        emojiIcon: emojiIcon,
       ),
     );
   }
 }
 
-class _SleepCard extends StatelessWidget {
-  const _SleepCard({required this.player});
+// --------------------------------------------------------------------
+// ۷) امضای پایین صفحه — فقط همین دو خط، بدون اطلاعات اضافه
+// --------------------------------------------------------------------
 
-  final PlayerProvider player;
-
-  @override
-  Widget build(BuildContext context) {
-    final remaining = player.sleepRemaining;
-    final active = remaining != null;
-
-    String big;
-    String caption;
-    if (active) {
-      final m = remaining.inMinutes;
-      final s = remaining.inSeconds % 60;
-      big = '$m:${s.toString().padLeft(2, '0')}';
-      caption = 'تا توقف پخش';
-    } else {
-      big = 'خاموش';
-      caption = 'لمس: تایمر خواب';
-    }
-
-    return GestureDetector(
-      onTap: player.cycleSleepTimer,
-      child: NeuCard(
-        style: NeuStyle.raised,
-        radius: 26,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'خواب آرام',
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w700,
-                color: AppColors.ink,
-              ),
-            ),
-            const SizedBox(height: 3),
-            const Text(
-              'تایمر توقف پخش',
-              style: TextStyle(
-                fontSize: 10.5,
-                color: AppColors.inkSecondary,
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: SleepRipple(
-                  size: 140,
-                  active: active,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        big,
-                        style: TextStyle(
-                          fontSize: active ? 22 : 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        caption,
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: AppColors.inkSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RepeatCard extends StatelessWidget {
-  const _RepeatCard({required this.player});
-
-  final PlayerProvider player;
+class _Signature extends StatelessWidget {
+  const _Signature();
 
   @override
   Widget build(BuildContext context) {
-    final mode = player.repeatMode;
-    final label = switch (mode) {
-      RepeatState.off => 'خاموش',
-      RepeatState.all => 'همه',
-      RepeatState.one => 'این آهنگ',
-    };
-    final icon = switch (mode) {
-      RepeatState.off => Icons.repeat_rounded,
-      RepeatState.all => Icons.repeat_rounded,
-      RepeatState.one => Icons.repeat_one_rounded,
-    };
-    final active = mode != RepeatState.off;
-
-    return GestureDetector(
-      onTap: player.cycleRepeat,
-      child: NeuCard(
-        style: NeuStyle.raised,
-        radius: 26,
-        padding: const EdgeInsets.all(13),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  icon,
-                  size: 16,
-                  color: active ? AppColors.accent : AppColors.inkSecondary,
-                ),
-                const SizedBox(width: 6),
-                const Text(
-                  'تکرار',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-              ],
-            ),
-            const Spacer(),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppColors.inkSecondary,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 44,
-                height: 24,
-                padding: const EdgeInsets.all(2.5),
-                decoration: BoxDecoration(
-                  color: active
-                      ? AppColors.accent.withValues(alpha: 0.22)
-                      : AppColors.recessed,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: AnimatedAlign(
-                  duration: const Duration(milliseconds: 200),
-                  alignment: active
-                      ? AlignmentDirectional.centerEnd
-                      : AlignmentDirectional.centerStart,
-                  child: Container(
-                    width: 19,
-                    height: 19,
-                    decoration: BoxDecoration(
-                      gradient:
-                          active ? AppColors.accentGradient : null,
-                      color: active ? null : AppColors.surface,
-                      shape: BoxShape.circle,
-                      boxShadow: AppShadows.small(blur: 5, offset: 2),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          kAppSignature,
+          textDirection: TextDirection.rtl,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.inkSecondary,
+          ),
         ),
-      ),
-    );
-  }
-}
-
-class _FavoritesCard extends StatelessWidget {
-  const _FavoritesCard({
-    required this.count,
-    required this.ratio,
-    required this.onTap,
-  });
-
-  final int count;
-
-  /// سهم واقعی علاقه‌مندی‌ها از کل کتابخانه (قبلش عدد تزئینی ثابت بود).
-  final double ratio;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: NeuCard(
-        style: NeuStyle.raised,
-        radius: 26,
-        padding: const EdgeInsets.all(13),
-        child: Row(
-          children: [
-            ProgressRing(
-              size: 56,
-              progress: ratio <= 0.01 ? 0.03 : ratio,
-              stroke: 5,
-              showTicks: false,
-              showHand: false,
-              child: Text(
-                count > 99 ? '99+' : '$count',
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'علاقه‌مندی‌ها',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    'آهنگ نشان‌شده',
-                    style: const TextStyle(
-                      fontSize: 9.5,
-                      color: AppColors.inkSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        const SizedBox(height: 2),
+        Text(
+          kDeveloperLink,
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(
+            fontSize: 9,
+            letterSpacing: 0.3,
+            color: AppColors.inkSecondary,
+          ),
         ),
-      ),
+      ],
     );
   }
 }

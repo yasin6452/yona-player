@@ -85,11 +85,11 @@ class PreferencesService {
   Future<void> saveThemeModeIndex(int index) =>
       _prefs.setInt(_kThemeMode, index);
 
-  // ---- جزیره‌ی پویا (پیش‌فرض: روشن) ----
-  bool loadIslandEnabled() => _prefs.getBool('yona.island.enabled') ?? true;
+  // ---- حالت خواب (کم‌نور کردن صفحه) ----
+  bool loadSleepMode() => _prefs.getBool('yona.sleep_mode') ?? false;
 
-  Future<void> saveIslandEnabled(bool value) =>
-      _prefs.setBool('yona.island.enabled', value);
+  Future<void> saveSleepMode(bool value) =>
+      _prefs.setBool('yona.sleep_mode', value);
 
   // ---- پرچم‌های «یک بار پرسیده‌شده» برای مجوزها ----
   bool loadPermissionAsked(String key) => _prefs.getBool(key) ?? false;

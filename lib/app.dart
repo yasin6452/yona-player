@@ -33,6 +33,25 @@ class LullApp extends StatelessWidget {
         if (dark) {
           app = ColorFiltered(colorFilter: kDarkFilter, child: app);
         }
+        // حالت خواب: پوشش کم‌نور روی کل برنامه — لمس‌ها رد می‌شوند
+        // و همه‌چیز مثل قبل کار می‌کند، فقط صفحه برای چشم آرام‌تر است.
+        app = Stack(
+          children: [
+            app,
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 450),
+                  curve: Curves.easeOut,
+                  opacity: controller.sleepMode ? 1 : 0,
+                  child: const ColoredBox(
+                    color: Color(0x73000000),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: dark
               ? SystemUiOverlayStyle.light

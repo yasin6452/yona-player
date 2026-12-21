@@ -32,17 +32,23 @@ Color darkTransform(Color c) {
   );
 }
 
-/// کنترل‌گر حالت ظاهر (سیستم / روشن / تیره) با ذخیره‌ی انتخاب.
+/// کنترل‌گر حالت ظاهر (سیستم / روشن / تیره) + حالت خواب، با ذخیره‌ی انتخاب.
 class DarkModeController extends ChangeNotifier {
   DarkModeController(PreferencesService preferences)
       : _preferences = preferences,
         _mode = AppThemeMode
-            .values[preferences.loadThemeModeIndex().clamp(0, 2).toInt()];
+            .values[preferences.loadThemeModeIndex().clamp(0, 2).toInt()],
+        _sleepMode = preferences.loadSleepMode();
 
   final PreferencesService _preferences;
   AppThemeMode _mode;
 
+  /// حالت خواب: پوشش کم‌نور روی کل برنامه — برای قبل از خواب.
+  bool _sleepMode;
+
   AppThemeMode get mode => _mode;
+
+  bool get sleepMode => _sleepMode;
 
   bool isDark({required bool platformDark}) => switch (_mode) {
         AppThemeMode.system => platformDark,
@@ -55,6 +61,14 @@ class DarkModeController extends ChangeNotifier {
     _mode = mode;
     notifyListeners();
     await _preferences.saveThemeModeIndex(mode.index);
+  }
+
+  /// روشن/خاموش‌کردن حالت خواب (کم‌نور شدن صفحه).
+  Future<void> setSleepMode(bool value) async {
+    if (value == _sleepMode) return;
+    _sleepMode = value;
+    notifyListeners();
+    await _preferences.saveSleepMode(value);
   }
 }
 

@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
 import '../models/track.dart';
-import 'bubble_orbit.dart';
 import 'track_artwork.dart';
 
 /// کاور به‌شکل «حباب صابون» — خودِ کار، خودِ حباب است.
@@ -15,7 +14,9 @@ import 'track_artwork.dart';
 ///     حس فیزیکی حباب واقعی)
 ///  ۳) غشای حباب [BubbleMembrane]: لبه‌ی روشن، برق هلالی بالا-چپ،
 ///     انعکاس نارنجیِ تم در پایین و موج نور چرخان روی لبه (هنگام پخش)
-///  ۴) قطره‌های مداری و صعودی دور حباب ([BubbleOrbit]/[RisingBubbles])
+///  ۴) [BubbleInkRing]: خط نازک نامظم دور کاور — به‌جای قطره‌های
+///     مداری قدیمی؛ داخل همان تبدیلِ مقیاس رسم می‌شود، پس دقیقاً
+///     همراه خودِ حباب با ضربان پخش تپش می‌کند.
 ///
 /// ضربان: هنگام پخش هر ~۶۲۰ms یک «تپش دوتایی» (مثل قلب: توپ…توپ) با
 /// تغییر اندازه — همراه با موزیک نفس می‌کشد؛ در توقف، تنفس آرام ۲.۴s تم.
@@ -26,7 +27,7 @@ class BubbleCover extends StatefulWidget {
     required this.playing,
     this.size = 168,
     this.glow = true,
-    this.bubbles = false,
+    this.ring = false,
     this.rotate = true,
   });
 
@@ -40,8 +41,8 @@ class BubbleCover extends StatefulWidget {
   /// هاله‌ی نارنجی نبض‌دار پشت حباب.
   final bool glow;
 
-  /// قطره‌های مداری/صعودی دور حباب (فقط صفحه‌ی پخش).
-  final bool bubbles;
+  /// خط نازک نامظم دور کاور (فقط صفحه‌ی پخش).
+  final bool ring;
 
   /// چرخش آرام تصویر داخل حباب.
   final bool rotate;
@@ -61,9 +62,11 @@ class _BubbleCoverState extends State<BubbleCover>
     vsync: this,
     duration: const Duration(milliseconds: 6500),
   );
-  late final AnimationController _orbit = AnimationController(
+
+  /// جابه‌جایی آرام شکلِ خطِ نامظم دور کاور.
+  late final AnimationController _drift = AnimationController(
     vsync: this,
-    duration: const Duration(seconds: 8),
+    duration: const Duration(seconds: 18),
   );
 
   @override
@@ -83,21 +86,25 @@ class _BubbleCoverState extends State<BubbleCover>
     _spin.dispose();
     _beat.dispose();
     _sheen.dispose();
-    _orbit.dispose();
+    _drift.dispose();
     super.dispose();
   }
 
   void _sync() {
+    // خط نامظم همیشه آرام شکل عوض می‌کند — چه در پخش، چه در توقف
+    if (widget.ring) {
+      _drift.repeat();
+    } else {
+      _drift.stop();
+    }
     if (widget.playing) {
       if (widget.rotate) _spin.repeat();
       _beat
         ..duration = const Duration(milliseconds: 620)
         ..repeat();
       _sheen.repeat();
-      if (widget.bubbles) _orbit.repeat();
     } else {
       _spin.stop(); // زاویه‌ی فعلی حفظ می‌شود
-      _orbit.stop();
       _sheen.stop();
       _beat
         ..duration = const Duration(milliseconds: 2400)
@@ -133,7 +140,7 @@ class _BubbleCoverState extends State<BubbleCover>
         _spin,
         _beat,
         _sheen,
-        _orbit,
+        _drift,
       ]),
       // خود کاور هر فریم بازساخته نمی‌شود؛ فقط غشا و تبدیل‌ها رسم می‌شوند
       child: TrackArtwork(track: widget.track, size: size, circular: true),
@@ -175,6 +182,18 @@ class _BubbleCoverState extends State<BubbleCover>
                         ),
                       ),
                     ),
+                    // خط نازک نامظم دور کاور — داخل همان تبدیلِ مقیاس،
+                    // پس دقیقاً همراه خودِ حباب با ضربان باد می‌کند
+                    if (widget.ring)
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: BubbleInkRing(
+                            pulse: math.max(beat, breathe),
+                            t: _drift.value,
+                            seed: widget.track.id % 997 + 5,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -212,48 +231,6 @@ class _BubbleCoverState extends State<BubbleCover>
                   ),
                 ),
               bubble,
-              // قطره‌های دور حباب — فقط صفحه‌ی پخش، با محوشدن نرم در pause
-              if (widget.bubbles)
-                Positioned.fill(
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(
-                      end: widget.playing ? 1.0 : 0.0,
-                    ),
-                    duration: const Duration(milliseconds: 450),
-                    curve: Curves.easeOut,
-                    builder: (context, fade, _) => Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        Positioned.fill(
-                          child: RisingBubbles(
-                            size: size,
-                            t: _sheen.value,
-                            opacity: 0.9 * fade,
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: BubbleOrbit(
-                            size: size,
-                            t: _orbit.value,
-                            pulse: math.max(beat, breathe),
-                            front: false,
-                            opacity: fade,
-                          ),
-                        ),
-                        Positioned.fill(
-                          child: BubbleOrbit(
-                            size: size,
-                            t: _orbit.value,
-                            pulse: math.max(beat, breathe),
-                            front: true,
-                            opacity: fade,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
             ],
           ),
         );
@@ -400,4 +377,108 @@ class BubbleMembrane extends CustomPainter {
       old.breathe != breathe ||
       old.sheen != sheen ||
       old.playing != playing;
+}
+
+/// خط نازکِ نامظم دور کاور — به‌جای قطره‌های مداریِ قدیمی.
+///
+/// شکل خط از جمعِ سه هارمونیک سینوسی با فرکانس‌های عدد صحیح ساخته
+/// می‌شود (فرکانس صحیح ⇒ حلقه بی‌درز بسته می‌شود) و دامنه/فازِ آنها
+/// از seed آهنگ مشتق می‌شود — هر آهنگ خطِ مخصوص خودش را دارد و با
+/// تعویض آهنگ شکل تازه می‌گیرد. موج آرام [t] خط را دائماً می‌گرداند
+/// و [pulse] (ضربان پخش یا تنفس توقف) شفافیت و ضخامت را نفس می‌کشد.
+/// خط داخل همان تبدیلِ مقیاسِ حباب رسم می‌شود، پس دقیقاً همراه خود
+/// حباب تپش می‌کند؛ مجموع دامنه‌ی ناهمواری‌ها ~۴٪ است تا در اوج ضربان
+/// هم به حلقه‌ی پیشرفتِ دور برخورد نکند.
+class BubbleInkRing extends CustomPainter {
+  const BubbleInkRing({
+    required this.pulse,
+    required this.t,
+    required this.seed,
+  });
+
+  /// شدت ضربان/تنفس ۰..۱.
+  final double pulse;
+
+  /// فاز موج ۰..۱.
+  final double t;
+
+  /// seed مخصوص آهنگ (شکل در طول یک آهنگ ثابت می‌ماند).
+  final int seed;
+
+  /// عدد شبه‌تصادفیِ قطعی -۱..۱.
+  double _rand(int i) {
+    final x = math.sin(seed * 12.9898 + i * 78.233) * 43758.5453;
+    return x - x.roundToDouble();
+  }
+
+  /// ناهمواری شعاع در زاویه‌ی [a] (نسبت به شعاع پایه).
+  double _wobble(double a) {
+    final phase = t * 2 * math.pi;
+    final h1 = 0.012 + 0.010 * (0.5 + 0.5 * _rand(1));
+    final h2 = 0.007 + 0.007 * (0.5 + 0.5 * _rand(2));
+    final h3 = 0.003 + 0.004 * (0.5 + 0.5 * _rand(3));
+    return h1 * math.sin(3 * a + phase + 2 * _rand(4)) +
+        h2 * math.sin(6 * a - 1.4 * phase + 3 * _rand(5)) +
+        h3 * math.sin(11 * a + 0.7 * phase + 4 * _rand(6));
+  }
+
+  Path _buildPath(Size size, {double extra = 0, double twist = 0}) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final base = size.shortestSide / 2;
+    final path = Path();
+    const steps = 128;
+    for (var i = 0; i <= steps; i++) {
+      final a = i / steps * 2 * math.pi;
+      final r = base * (1 + extra + _wobble(a + twist));
+      final p = c + Offset(math.cos(a), math.sin(a)) * r;
+      if (i == 0) {
+        path.moveTo(p.dx, p.dy);
+      } else {
+        path.lineTo(p.dx, p.dy);
+      }
+    }
+    path.close();
+    return path;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _buildPath(size);
+
+    // هاله‌ی نارنجی نرم زیر خط — با ضربان جان می‌گیرد
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(4.0, size.shortestSide * 0.045)
+        ..color = AppColors.accentGlow.withValues(alpha: 0.05 + 0.16 * pulse)
+        ..maskFilter =
+            MaskFilter.blur(BlurStyle.normal, size.shortestSide * 0.03),
+    );
+
+    // خودِ خط نازک — سفید مرواریدی، با ضربان کمی ضخیم‌تر/شفاف‌تر
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth =
+            math.max(1.1, size.shortestSide * 0.008) * (1 + 0.45 * pulse)
+        ..color = Colors.white.withValues(alpha: 0.30 + 0.32 * pulse),
+    );
+
+    // پژواکِ محوتر و چرخیده — حسِ دو بار «با دست» دور زدن قلم
+    canvas.drawPath(
+      _buildPath(size, extra: 0.008, twist: 0.35),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = math.max(0.8, size.shortestSide * 0.004)
+        ..color = Colors.white.withValues(alpha: 0.10 + 0.14 * pulse),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant BubbleInkRing old) =>
+      old.pulse != pulse || old.t != t || old.seed != seed;
 }

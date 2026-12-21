@@ -1,5 +1,8 @@
 /// اطلاعات برنامه و سازنده.
 library;
 
-/// نام سازنده و طراح (نمایش در صفحه‌ی اصلی، تنظیمات و حالت رانندگی).
-const String kDeveloperName = 'mohammadyasinbaloochi';
+/// امضای پایین صفحه‌ی اصلی — فقط همین، بدون هیچ اطلاعات اضافه.
+const String kAppSignature = 'یونا پلیر با ❤ ساخته شده و توسعه توسط Yasin';
+
+/// لینک توسعه‌دهنده که زیر امضا نشان داده می‌شود.
+const String kDeveloperLink = 'https://github.com/yasin6452';

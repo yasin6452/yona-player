@@ -10,14 +10,15 @@ import '../widgets/bubble_pop.dart';
 import '../widgets/liquid_slider.dart';
 import '../widgets/neu_button.dart';
 import '../widgets/neu_card.dart';
-import '../widgets/peanut_controls.dart';
+import '../widgets/player_controls_row.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/sheets.dart';
 import '../widgets/track_artwork.dart';
 import '../widgets/track_edit_sheet.dart';
 
 /// صفحه‌ی تمام‌صف پخش: کاور حبابی داخل حلقه‌ی پیشرفت + سیک مایع
-/// + کنترل‌های مذاب + ابزارها (علاقه‌مندی، پلی‌لیست، سرعت، خواب).
+/// + کنترل‌های پخش (قبلی/بعدی/تصادفی/تکرار) + ابزارها (علاقه‌مندی،
+/// پلی‌لیست، سرعت، خواب).
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
 
@@ -53,7 +54,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                       const SizedBox(height: 18),
                       _buildSeekBar(player, track.duration),
                       const SizedBox(height: 14),
-                      _buildPeanut(player),
+                      _buildControls(player),
                       const SizedBox(height: 16),
                       _buildToolsRow(context, player, library, track.id),
                       const SizedBox(height: 18),
@@ -165,8 +166,8 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                         track: track,
                         playing: player.isPlaying,
                         size: 168,
-                        // قطره‌های مداری/صعودی دور حباب — امضای تم
-                        bubbles: true,
+                        // خط نازک نامظم دور کاور — امضای تم
+                        ring: true,
                       ),
                     ),
                   ),
@@ -248,12 +249,16 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
     );
   }
 
-  Widget _buildPeanut(PlayerProvider player) {
-    return PeanutControls(
+  Widget _buildControls(PlayerProvider player) {
+    return PlayerControlsRow(
       isPlaying: player.isPlaying,
       onPrevious: player.previous,
       onPlayPause: player.togglePlay,
       onNext: player.next,
+      shuffleEnabled: player.shuffle,
+      onToggleShuffle: player.toggleShuffle,
+      repeatState: player.repeatMode,
+      onCycleRepeat: player.cycleRepeat,
     );
   }
 

@@ -228,8 +228,8 @@ class EmptyArtwork extends StatelessWidget {
 /// کاور زنده‌ی «حباب صابون» — نمایِ همه‌ی مصرف‌کننده‌ها (مینی‌پلیر،
 /// کارت آلبوم خانه، صفحه‌ی پخش). پیاده‌سازی کامل در [BubbleCover] است.
 ///
-/// [bubbles]: قطره‌های مداری و صعودی امضای تم — فقط برای کاور بزرگ
-/// صفحه‌ی پخش (به‌خاطر همسایگی اشیای بریده‌شونده در بقیه‌ی جاها خاموش است).
+/// [ring]: خط نازک نامظم دور کاور — فقط برای کاور بزرگ صفحه‌ی پخش
+/// (در بقیه‌ی جاها خاموش است تا شلوغ نشود).
 class PlayingArtwork extends StatelessWidget {
   const PlayingArtwork({
     super.key,
@@ -238,7 +238,7 @@ class PlayingArtwork extends StatelessWidget {
     this.size = 48,
     this.glow = true,
     this.rotate = true,
-    this.bubbles = false,
+    this.ring = false,
   });
 
   final Track track;
@@ -254,8 +254,8 @@ class PlayingArtwork extends StatelessWidget {
   /// چرخش آرام تصویر داخل حباب.
   final bool rotate;
 
-  /// قطره‌های مداری/صعودی دور حباب (صفحه‌ی پخش).
-  final bool bubbles;
+  /// خط نازک نامظم دور کاور (صفحه‌ی پخش).
+  final bool ring;
 
   @override
   Widget build(BuildContext context) {
@@ -265,7 +265,7 @@ class PlayingArtwork extends StatelessWidget {
       size: size,
       glow: glow,
       rotate: rotate,
-      bubbles: bubbles,
+      ring: ring,
     );
   }
 }

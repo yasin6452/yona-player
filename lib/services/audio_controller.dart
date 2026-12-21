@@ -186,23 +186,48 @@ class AudioController extends BaseAudioHandler {
   }
 
   /// حذف دائمی فایل آهنگ از حافظه — صف پخش هم تمیز می‌شود.
+  ///
+  /// روی `removeAudioSourceAt` برای آهنگِ «در حال پخش» حساب نمی‌کنیم
+  /// (فایلِ حذف‌شده ممکن است پخش‌کننده را در وضعیت نامعلوم بگذارد)؛
+  /// در آن حالت صفِ پاک‌شده از نو ساخته می‌شود تا پخش قطع نشود و
+  /// هیچ‌جا قفل نماند.
   Future<void> handleTrackDeleted(Track track) async {
     final i = queueTracks.indexWhere((t) => t.id == track.id);
     if (i == -1) return;
     final wasCurrent = currentTrack.value?.id == track.id;
-    queueTracks.removeAt(i);
+    queueTracks.removeWhere((t) => t.id == track.id);
     queue.add(queueTracks.map(_mediaItemOf).toList());
     try {
-      await player.removeAudioSourceAt(i);
       if (queueTracks.isEmpty) {
         currentTrack.value = null;
         mediaItem.add(const MediaItem(id: 'yona_none', title: ''));
         await player.stop();
         await stop(); // سرویس و اعلان خاموش شوند
-      } else if (wasCurrent && i >= queueTracks.length) {
-        // آهنگ حذف‌شده آخرینِ صف بود؛ به آهنگ قبلی برگرد و ادامه بده
-        await player.seek(Duration.zero, index: queueTracks.length - 1);
-        await player.play();
+      } else if (wasCurrent) {
+        // مسیر مطمئن: صفِ بدونِ آهنگِ حذف‌شده از نو ساخته می‌شود
+        var idx = i;
+        if (idx >= queueTracks.length) idx = queueTracks.length - 1;
+        await playQueue(
+          List<Track>.of(queueTracks),
+          startIndex: idx,
+          shuffle: player.shuffleModeEnabled,
+        );
+      } else {
+        try {
+          await player
+              .removeAudioSourceAt(i)
+              .timeout(const Duration(seconds: 4));
+        } catch (_) {
+          // بازسازی صف از سالم‌ها — پخش از همان جای قبلی ادامه می‌یابد
+          final cur = (player.currentIndex ?? i)
+              .clamp(0, queueTracks.length - 1)
+              .toInt();
+          await playQueue(
+            List<Track>.of(queueTracks),
+            startIndex: cur,
+            shuffle: player.shuffleModeEnabled,
+          );
+        }
       }
     } catch (e) {
       debugPrint('handleTrackDeleted failed: $e');
@@ -298,7 +323,12 @@ class AudioController extends BaseAudioHandler {
   // داخلی
   // ------------------------------------------------------------------
 
-  AudioSource _sourceOf(Track t) => AudioSource.uri(Uri.file(t.data), tag: t);
+  // ترک‌های منابع آنلاین (مثل ملودیفای) به‌جای مسیر فایل، آدرس http
+  // دارند — همان صف و همان اعلان، فقط منبعِ پخش فرق می‌کند.
+  AudioSource _sourceOf(Track t) => AudioSource.uri(
+        t.data.startsWith('http') ? Uri.parse(t.data) : Uri.file(t.data),
+        tag: t,
+      );
 
   MediaItem _mediaItemOf(Track t) => MediaItem(
         id: 'yona_track_${t.id}',

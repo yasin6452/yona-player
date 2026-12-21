@@ -7,6 +7,7 @@ import '../models/playlist.dart';
 import '../state/playlists_provider.dart';
 import '../widgets/capsule_button.dart';
 import '../widgets/neu_card.dart';
+import '../widgets/pressable.dart';
 import '../widgets/sheets.dart';
 import '../widgets/track_artwork.dart';
 import 'playlist_detail_screen.dart';
@@ -84,7 +85,8 @@ class _PlaylistRow extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: GestureDetector(
+      child: PressableScale(
+        squash: 0.035,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => PlaylistDetailScreen(playlistId: playlist.id),

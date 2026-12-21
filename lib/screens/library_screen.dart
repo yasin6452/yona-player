@@ -8,6 +8,7 @@ import '../state/library_provider.dart';
 import '../state/player_provider.dart';
 import '../widgets/capsule_button.dart';
 import '../widgets/neu_card.dart';
+import '../widgets/pressable.dart';
 import '../widgets/sleep_ripple.dart';
 import '../widgets/song_tile.dart';
 
@@ -255,7 +256,7 @@ class _SortChips extends StatelessWidget {
 
     Widget chip(String label, SortMode? mode) {
       final selected = mode != null && library.sortMode == mode;
-      return GestureDetector(
+      return PressableScale(
         onTap: () {
           if (mode != null) library.setSort(mode);
         },
@@ -294,11 +295,12 @@ class _SortChips extends StatelessWidget {
           const SizedBox(width: 8),
           chip('آلبوم', SortMode.album),
           const SizedBox(width: 8),
-          GestureDetector(
+          PressableScale(
             onTap: () => library.setFavoritesOnly(!fav),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
               decoration: BoxDecoration(
                 gradient: fav ? AppColors.accentGradient : null,
                 color: fav ? null : AppColors.recessed,

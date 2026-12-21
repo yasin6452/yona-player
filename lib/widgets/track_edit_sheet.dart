@@ -11,6 +11,7 @@ import '../state/library_provider.dart';
 import 'blob.dart';
 import 'capsule_button.dart';
 import 'neu_card.dart';
+import 'pressable.dart';
 import 'track_artwork.dart';
 
 /// شیت «ویرایش اطلاعات آهنگ»: عنوان/خواننده/آلبوم + تعویض کاور از گالری
@@ -45,6 +46,7 @@ class _TrackEditSheetState extends State<_TrackEditSheet> {
   Uint8List? _newArt;
 
   bool _busy = false;
+  String _busyMessage = '…در حال نوشتن روی فایل';
 
   @override
   void dispose() {
@@ -171,7 +173,10 @@ class _TrackEditSheetState extends State<_TrackEditSheet> {
   Future<void> _save() async {
     if (_busy) return;
     if (!await _ensureAccess()) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _busyMessage = '…در حال نوشتن روی فایل';
+    });
 
     final library = context.read<LibraryProvider>();
     final result = await TagEditorService.instance.editTrack(
@@ -201,7 +206,12 @@ class _TrackEditSheetState extends State<_TrackEditSheet> {
     }
   }
 
-  /// حذف دائمی فایل — با تأیید دو مرحله‌ای.
+  /// حذف دائمی فایل — با تأیید دومرحله‌ای.
+  ///
+  /// اول بدون پنجره‌ی مجوز امتحان می‌کنیم (برای فایل‌هایی که خود اپ
+  /// ساخته — مثل دانلودهای Music/Yona — اندروید اجازه‌ی حذف را بدون
+  /// «دسترسی همه‌ی فایل‌ها» می‌دهد)؛ اگر نشود، بعد از دادن دسترسی یک
+  /// بار دیگر امتحان می‌شود.
   Future<void> _delete() async {
     if (_busy) return;
     final confirmed = await showDialog<bool>(
@@ -268,24 +278,46 @@ class _TrackEditSheetState extends State<_TrackEditSheet> {
       ),
     );
     if (confirmed != true) return;
-    if (!await _ensureAccess()) return;
 
-    setState(() => _busy = true);
     final library = context.read<LibraryProvider>();
-    final result = await TagEditorService.instance.deleteTrack(widget.track);
+    setState(() {
+      _busy = true;
+      _busyMessage = '…در حال حذف فایل';
+    });
 
-    if (!mounted) return;
-    if (!result.ok) {
-      setState(() => _busy = false);
-      _toast(result.message);
-      return;
+    var ok = false;
+    var message = 'حذف فایل ممکن نشد';
+    try {
+      // مرحله ۱: امتحان اول (فایل‌های خود اپ بدون مجوز اضافه حذف می‌شوند)
+      var result = await TagEditorService.instance.deleteTrack(widget.track);
+
+      // مرحله ۲: اگر نشد، دسترسی بگیر و یک بار دیگر امتحان کن
+      if (!result.ok && await _ensureAccess()) {
+        result = await TagEditorService.instance.deleteTrack(widget.track);
+      }
+      ok = result.ok;
+      message = result.message;
+
+      if (ok) {
+        // از همه‌ی لیست‌ها، صف پخش و اعلان پاک شود؛ اگر همان آهنگ
+        // در حال پخش بود، پخش‌کننده به آهنگ بعدی می‌رود.
+        await library.removeTrack(widget.track);
+        library.refresh();
+      }
+    } catch (e) {
+      ok = false;
+      message = 'حذف فایل ممکن نشد — دوباره امتحان کنید';
+    } finally {
+      // هرچه شد، حالت «مشغول» حتماً برداشته می‌شود — دیگر در لوپ نمی‌ماند
+      if (mounted) setState(() => _busy = false);
     }
 
-    await library.removeTrack(widget.track);
-    library.refresh();
-    if (mounted) {
+    if (!mounted) return;
+    if (ok) {
       Navigator.of(context).pop();
       _toast('آهنگ برای همیشه حذف شد');
+    } else {
+      _toast(message);
     }
   }
 
@@ -401,12 +433,12 @@ class _TrackEditSheetState extends State<_TrackEditSheet> {
 
                     // ---- دکمه‌ها ----
                     if (_busy)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 14),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
                         child: Text(
-                          '…در حال نوشتن روی فایل',
+                          _busyMessage,
                           textAlign: TextAlign.center,
-                          style: TextStyle(
+                          style: const TextStyle(
                             fontSize: 11.5,
                             color: AppColors.inkSecondary,
                           ),
@@ -478,8 +510,9 @@ class _DangerDeleteButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: onTap,
+      squash: 0.10,
       child: Container(
         height: 46,
         decoration: BoxDecoration(

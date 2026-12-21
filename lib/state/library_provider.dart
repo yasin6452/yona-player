@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
@@ -37,6 +38,32 @@ class LibraryProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _foreground = true;
   bool _refreshing = false;
 
+  /// شناسه‌ی آهنگ‌های تازه حذف‌شده (این جلسه). اگر ردیفِ مرده‌ی
+  /// MediaStore هنوز در دیتابیس مانده باشد، جلوی «برگشتن» آهنگ به
+  /// لیست گرفته می‌شود — همان لوپی که بعد از حذف دیده می‌شد.
+  final Set<int> _deletedIds = <int>{};
+
+  /// ردیف‌های مرده‌ی آهنگ‌های تازه حذف‌شده را از نتیجه‌ی اسکن حذف می‌کند.
+  /// اگر فایل واقعاً برگشته باشد (مثلاً دوباره دانلود شده) دوباره نشان داده می‌شود.
+  List<Track> _stripDeleted(List<Track> tracks) {
+    if (_deletedIds.isEmpty) return tracks;
+    final kept = <Track>[];
+    for (final t in tracks) {
+      if (_deletedIds.contains(t.id)) {
+        final exists =
+            !t.data.startsWith('http') && File(t.data).existsSync();
+        if (exists) {
+          // فایل برگشته — آهنگ تازه است؛ دوباره نشانش بده
+          _deletedIds.remove(t.id);
+          kept.add(t);
+        }
+        continue;
+      }
+      kept.add(t);
+    }
+    return kept;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
@@ -49,11 +76,12 @@ class LibraryProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (_refreshing || status == LibraryStatus.loading) return;
     _refreshing = true;
     try {
-      final (tracks, granted) = await library.loadTracks(askPermission: false);
+      final (raw, granted) = await library.loadTracks(askPermission: false);
       if (!granted) {
         // کاربر هنوز مجوز نداده؛ همان پیام «مجوز» می‌ماند
         return;
       }
+      final tracks = _stripDeleted(raw);
       final changed = tracks.length != allTracks.length ||
           !_sameIds(tracks, allTracks) ||
           status != LibraryStatus.ready && tracks.isNotEmpty;
@@ -138,6 +166,8 @@ class LibraryProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// اگر همان آهنگ در حال پخش بود، پخش‌کننده خودش به آهنگ بعدی می‌رود
   /// (یا می‌ایستد اگر صف خالی شد).
   Future<void> removeTrack(Track track) async {
+    // جلوگیری از «برگشتن» این آهنگ در اسکن‌های بعدی همین جلسه
+    _deletedIds.add(track.id);
     allTracks.removeWhere((t) => t.id == track.id);
     _favorites.removeWhere((t) => t.id == track.id);
     _favoriteIds.remove(track.id);
@@ -165,12 +195,12 @@ class LibraryProvider extends ChangeNotifier with WidgetsBindingObserver {
     status = LibraryStatus.loading;
     notifyListeners();
 
-    final (tracks, granted) = await library.loadTracks();
-    allTracks = tracks;
+    final (raw, granted) = await library.loadTracks();
+    allTracks = _stripDeleted(raw);
 
     if (!granted) {
       status = LibraryStatus.noPermission;
-    } else if (tracks.isEmpty) {
+    } else if (allTracks.isEmpty) {
       status = LibraryStatus.empty;
     } else {
       status = LibraryStatus.ready;

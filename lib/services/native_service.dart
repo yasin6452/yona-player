@@ -12,6 +12,37 @@ class NativeService {
 
   static bool get _supported => Platform.isAndroid;
 
+  /// شماره‌ی API واقعی اندروید (مثلاً ۳۴ = اندروید ۱۴).
+  ///
+  /// از کد بومی خوانده می‌شود چون `Platform.operatingSystemVersion`
+  /// روی اندروید نسخه‌ی کرنل لینوکس را می‌دهد، نه نسخه‌ی اندروید —
+  /// خواندن اشتباهش باعث می‌شد اپ برای «دسترسی همه‌ی فایل‌ها» مجوزِ
+  /// اشتباهی بخواهد و حذف دائمی آهنگ کار نکند.
+  static Future<int> sdkInt() async {
+    if (!_supported) return 0;
+    try {
+      return await _channel.invokeMethod<int>('sdkInt') ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// حذف دائمی فایل + ردیف MediaStore آن — اول حذف مستقیم،
+  /// بعد از طریق MediaStore (برای فایل‌هایی که خود اپ ساخته، مثل
+  /// دانلودهای Music/Yona، بدون «دسترسی همه‌ی فایل‌ها» هم جواب می‌دهد).
+  static Future<bool> deleteFile(String path) async {
+    if (!_supported || path.isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>(
+            'deleteFile',
+            <String, dynamic>{'path': path},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// تازه‌سازی MediaStore برای یک مسیر — بعد از ویرایش تگ یا حذف فایل،
   /// اسم/کاور/مدت تازه در همه‌جا (از جمله on_audio_query) دیده می‌شود.
   static Future<bool> scanFile(String path) async {
@@ -85,6 +116,28 @@ class NativeService {
           false;
     } catch (_) {
       return false;
+    }
+  }
+
+  /// انتقال فایل موقتِ دانلودشده به پوشه‌ی عمومی Music/Yona.
+  ///
+  /// در اندروید ۱۰+ از طریق MediaStore انجام می‌شود (بدون مجوز اضافه) و
+  /// فایل بلافاصله وارد MediaStore.Audio — یعنی همان کتابخانه‌ی خودمان —
+  /// می‌شود. خروجی: مسیر نهایی فایل، یا رشته‌ی خالی در خطا.
+  static Future<String> saveToMusic(
+    String name,
+    String tempPath, {
+    String mime = 'audio/mpeg',
+  }) async {
+    if (!_supported) return '';
+    try {
+      return await _channel.invokeMethod<String>(
+            'saveToMusic',
+            <String, dynamic>{'name': name, 'tempPath': tempPath, 'mime': mime},
+          ) ??
+          '';
+    } catch (_) {
+      return '';
     }
   }
 }

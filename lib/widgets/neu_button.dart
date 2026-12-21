@@ -53,8 +53,8 @@ class _NeuButtonState extends State<NeuButton> {
       onTapCancel: () => setState(() => _pressed = false),
       onTap: widget.onTap,
       child: AnimatedScale(
-        scale: _pressed ? 0.93 : 1,
-        duration: const Duration(milliseconds: 150),
+        scale: _pressed ? 0.86 : 1,
+        duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 150),

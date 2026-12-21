@@ -7,6 +7,7 @@ import '../screens/now_playing_screen.dart';
 import '../state/player_provider.dart';
 import 'neu_button.dart';
 import 'neu_card.dart';
+import 'pressable.dart';
 import 'track_artwork.dart';
 
 /// نوار پخش شناور — بالای منوی پایین، مثل طرح‌های مدرن.
@@ -21,7 +22,8 @@ class MiniPlayer extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      child: GestureDetector(
+      child: PressableScale(
+        squash: 0.06,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()),
         ),
