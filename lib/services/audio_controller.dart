@@ -187,50 +187,74 @@ class AudioController extends BaseAudioHandler {
 
   /// حذف دائمی فایل آهنگ از حافظه — صف پخش هم تمیز می‌شود.
   ///
-  /// روی `removeAudioSourceAt` برای آهنگِ «در حال پخش» حساب نمی‌کنیم
-  /// (فایلِ حذف‌شده ممکن است پخش‌کننده را در وضعیت نامعلوم بگذارد)؛
-  /// در آن حالت صفِ پاک‌شده از نو ساخته می‌شود تا پخش قطع نشود و
-  /// هیچ‌جا قفل نماند.
+  /// اگر همان آهنگِ «در حال پخش» حذف شود، فوراً به آهنگ بعدی می‌رویم:
+  /// UI و اعلان همان لحظه آهنگ بعدی را نشان می‌دهند (قبل از اینکه
+  /// پخش‌کننده کاملاً بازسازی شود) تا صفحه روی آهنگِ حذف‌شده نماند.
+  ///
+  /// همه‌ی کارهای پخش‌کننده timeout دارند؛ اگر just_audio بعد از حذفِ
+  /// فایل در وضعیت بن‌بست افتاد، UI هرگز منتظر نمی‌ماند و گیر نمی‌کند.
   Future<void> handleTrackDeleted(Track track) async {
     final i = queueTracks.indexWhere((t) => t.id == track.id);
     if (i == -1) return;
     final wasCurrent = currentTrack.value?.id == track.id;
     queueTracks.removeWhere((t) => t.id == track.id);
     queue.add(queueTracks.map(_mediaItemOf).toList());
+
     try {
       if (queueTracks.isEmpty) {
         currentTrack.value = null;
         mediaItem.add(const MediaItem(id: 'yona_none', title: ''));
-        await player.stop();
-        await stop(); // سرویس و اعلان خاموش شوند
-      } else if (wasCurrent) {
-        // مسیر مطمئن: صفِ بدونِ آهنگِ حذف‌شده از نو ساخته می‌شود
-        var idx = i;
-        if (idx >= queueTracks.length) idx = queueTracks.length - 1;
-        await playQueue(
-          List<Track>.of(queueTracks),
-          startIndex: idx,
-          shuffle: player.shuffleModeEnabled,
-        );
-      } else {
+        try {
+          await player.stop().timeout(const Duration(seconds: 3));
+        } catch (_) {}
+        try {
+          await stop().timeout(const Duration(seconds: 3)); // سرویس/اعلان خاموش
+        } catch (_) {}
+        return;
+      }
+
+      if (!wasCurrent) {
+        // آهنگِ حذف‌شده در حال پخش نبود؛ فقط از صف برداشته می‌شود.
+        // اگر برداشتن درست نشد، صف از سالم‌ها از نو ساخته می‌شود.
         try {
           await player
               .removeAudioSourceAt(i)
               .timeout(const Duration(seconds: 4));
         } catch (_) {
-          // بازسازی صف از سالم‌ها — پخش از همان جای قبلی ادامه می‌یابد
-          final cur = (player.currentIndex ?? i)
+          final cur = (player.currentIndex ?? 0)
               .clamp(0, queueTracks.length - 1)
               .toInt();
-          await playQueue(
-            List<Track>.of(queueTracks),
-            startIndex: cur,
-            shuffle: player.shuffleModeEnabled,
-          );
+          await _safeRebuildQueue(startIndex: cur);
         }
+        return;
       }
+
+      // آهنگِ در حال پخش حذف شد: فوراً آهنگ بعدی را نشان بده؛ سپس صفِ
+      // پاک‌شده از نو ساخته می‌شود تا پخش از همان‌جا ادامه یابد.
+      var idx = i;
+      if (idx >= queueTracks.length) idx = queueTracks.length - 1;
+      final upcoming = queueTracks[idx];
+      transitionDirection.value = 1;
+      currentTrack.value = upcoming;
+      mediaItem.add(_mediaItemOf(upcoming));
+      unawaited(_attachNotificationArtwork(upcoming));
+      await _safeRebuildQueue(startIndex: idx);
     } catch (e) {
       debugPrint('handleTrackDeleted failed: $e');
+    }
+  }
+
+  /// بازسازی امن صف پخش: هر مرحله timeout دارد تا اگر پخش‌کننده گیر
+  /// کرد، فراخواننده (شیت حذف و UI) برای همیشه منتظر نماند.
+  Future<void> _safeRebuildQueue({required int startIndex}) async {
+    try {
+      await playQueue(
+        List<Track>.of(queueTracks),
+        startIndex: startIndex,
+        shuffle: player.shuffleModeEnabled,
+      ).timeout(const Duration(seconds: 6));
+    } catch (e) {
+      debugPrint('safe rebuild after delete failed: $e');
     }
   }
 

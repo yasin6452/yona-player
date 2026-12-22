@@ -13,6 +13,7 @@ import '../widgets/neu_card.dart';
 import '../widgets/player_controls_row.dart';
 import '../widgets/progress_ring.dart';
 import '../widgets/sheets.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/track_artwork.dart';
 import '../widgets/track_edit_sheet.dart';
 
@@ -324,7 +325,7 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
             iconColor:
                 player.sleepActive ? AppColors.accent : AppColors.inkSecondary,
             tooltip: 'تایمر خواب',
-            onTap: player.cycleSleepTimer,
+            onTap: () => showSleepTimerSheet(context),
           ),
         ],
       ),

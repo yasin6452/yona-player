@@ -3,7 +3,6 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
-import '../core/app_info.dart';
 import '../core/dark_mode.dart';
 import '../core/formatters.dart';
 import '../services/native_service.dart';
@@ -16,6 +15,7 @@ import '../widgets/liquid_slider.dart';
 import '../widgets/neu_button.dart';
 import '../widgets/neu_card.dart';
 import '../widgets/progress_ring.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import 'drive_screen.dart';
 
 /// تب تنظیمات: صدا، سرعت، تایمر خواب، کتابخانه و درباره.
@@ -126,15 +126,15 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  SizedBox(
-                    height: 38,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      children: [
-                        for (final m in PlayerProvider.sleepOptions)
-                          _SleepOptionChip(minutes: m),
-                      ],
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final m in PlayerProvider.sleepOptions)
+                        _SleepOptionChip(minutes: m),
+                      // زمان دلخواه: دقیقه یا ساعت — هرچه کاربر بگوید
+                      const _SleepOptionChip.custom(),
+                    ],
                   ),
                   if (player.sleepActive) ...[
                     const SizedBox(height: 10),
@@ -152,7 +152,7 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            // ---- ظاهر برنامه ----
+            // ---- ظاهر برنامه (پوسته + حالت روشن/تیره) ----
             const _ThemeModeCard(),
             const SizedBox(height: 16),
 
@@ -231,81 +231,68 @@ class SettingsScreen extends StatelessWidget {
               style: NeuStyle.dark,
               radius: 30,
               padding: const EdgeInsets.all(24),
-              child: Row(
-                children: [
-                  const SizedBox(
-                    width: 86,
-                    height: 86,
-                    child: GradientBlob(
-                      seed: 12,
-                      child: Center(
-                        child: Icon(
-                          Icons.music_note_rounded,
-                          size: 34,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 18),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'yona Player',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.onDark,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'پخش‌کننده‌ی موزیک با تم «Liquid Neumorphism» — ساخته‌شده با Flutter',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.8,
-                            color: AppColors.onDarkSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'توسعه توسط Yasin',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.accentLight,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        const Text(
-                          kDeveloperLink,
-                          textDirection: TextDirection.ltr,
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: AppColors.onDarkSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        ProgressRing(
-                          size: 34,
-                          progress: 0.1,
-                          stroke: 3,
-                          showTicks: false,
-                          showHand: false,
-                          child: const Text(
-                            '۰.۱',
-                            style: TextStyle(
-                              fontSize: 8.5,
-                              color: AppColors.onDarkSecondary,
+              child: Builder(
+                builder: (context) {
+                  final theming = context.watch<DarkModeController>();
+                  return Row(
+                    children: [
+                      const SizedBox(
+                        width: 86,
+                        height: 86,
+                        child: GradientBlob(
+                          seed: 12,
+                          child: Center(
+                            child: Icon(
+                              Icons.music_note_rounded,
+                              size: 34,
+                              color: Colors.white,
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
+                      ),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'yona Player',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.onDark,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'پخش‌کننده‌ی موزیک با تم «${theming.skin == AppSkin.aurora ? 'Aurora' : 'Liquid Neumorphism'}» — ساخته‌شده با Flutter',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                height: 1.8,
+                                color: AppColors.onDarkSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ProgressRing(
+                              size: 34,
+                              progress: 0.1,
+                              stroke: 3,
+                              showTicks: false,
+                              showHand: false,
+                              child: const Text(
+                                '۰.۱',
+                                style: TextStyle(
+                                  fontSize: 8.5,
+                                  color: AppColors.onDarkSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ],
@@ -365,19 +352,33 @@ class _SpeedChip extends StatelessWidget {
 }
 
 class _SleepOptionChip extends StatelessWidget {
-  const _SleepOptionChip({required this.minutes});
+  const _SleepOptionChip({required this.minutes}) : custom = false;
+
+  /// چیپ «دلخواه…» — شیت تایمر خواب با زمان دلخواه را باز می‌کند.
+  const _SleepOptionChip.custom()
+      : minutes = 0,
+        custom = true;
 
   final int minutes;
+  final bool custom;
 
   @override
   Widget build(BuildContext context) {
     final player = context.watch<PlayerProvider>();
-    final selected =
-        player.sleepActive && player.sleepSettingMinutes == minutes;
+
+    if (custom) {
+      final isCustom = player.sleepActive &&
+          !PlayerProvider.sleepOptions.contains(player.sleepSettingMinutes);
+      return _PressChip(
+        selected: isCustom,
+        label: 'دلخواه…',
+        onTap: () => showSleepTimerSheet(context),
+      );
+    }
 
     return _PressChip(
-      selected: selected,
-      label: '$minutes دقیقه',
+      selected: player.sleepActive && player.sleepSettingMinutes == minutes,
+      label: minutes < 60 ? '$minutes دقیقه' : '${minutes ~/ 60} ساعت',
       onTap: () => player.startSleepTimer(minutes),
     );
   }
@@ -390,11 +391,15 @@ class _PressChip extends StatefulWidget {
     required this.selected,
     required this.label,
     required this.onTap,
+    this.leading,
   });
 
   final bool selected;
   final String label;
   final VoidCallback onTap;
+
+  /// نقطه/آیکن کوچک قبل از متن (مثلاً پیش‌نمایش رنگ پوسته).
+  final Widget? leading;
 
   @override
   State<_PressChip> createState() => _PressChipState();
@@ -424,14 +429,23 @@ class _PressChipState extends State<_PressChip> {
             color: widget.selected ? null : AppColors.recessed,
             borderRadius: BorderRadius.circular(17),
           ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color:
-                  widget.selected ? Colors.white : AppColors.inkSecondary,
-            ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (widget.leading != null) ...[
+                widget.leading!,
+                const SizedBox(width: 7),
+              ],
+              Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color:
+                      widget.selected ? Colors.white : AppColors.inkSecondary,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -441,7 +455,7 @@ class _PressChipState extends State<_PressChip> {
 
 
 // ======================================================================
-// ظاهر برنامه: سیستم / روشن / تیره
+// ظاهر برنامه: پوسته (Liquid / Aurora) + حالت سیستم / روشن / تیره
 // ======================================================================
 
 class _ThemeModeCard extends StatelessWidget {
@@ -451,7 +465,7 @@ class _ThemeModeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = context.watch<DarkModeController>();
 
-    const labels = <AppThemeMode, String>{
+    const modeLabels = <AppThemeMode, String>{
       AppThemeMode.system: 'مطابق سیستم',
       AppThemeMode.light: 'روشن',
       AppThemeMode.dark: 'تیره',
@@ -465,12 +479,14 @@ class _ThemeModeCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const _SectionTitle(
-            icon: Icons.dark_mode_rounded,
+            icon: Icons.palette_rounded,
             title: 'ظاهر برنامه',
           ),
           const SizedBox(height: 6),
           const Text(
-            'حالت «مطابق سیستم» با تنظیم دارک‌مود گوشی هماهنگ می‌شود.',
+            'پوسته‌ی ظاهری را انتخاب کنید — هر دو پوسته حالت روشن و تیره دارند. '
+            'پیش‌فرض همان Liquid فعلی است؛ Aurora از طرح SONA پیروی می‌کند: در '
+            'حالت روشن زمینه‌ی یخی-نیلی و در حالت تیره مشکی-بنفش با اکسنت نیلی.',
             style: TextStyle(
               fontSize: 12,
               height: 1.8,
@@ -482,15 +498,84 @@ class _ThemeModeCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
+              for (final s in AppSkin.values)
+                _SkinChip(
+                  skin: s,
+                  selected: controller.skin == s,
+                  onTap: () => controller.setSkin(s),
+                ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'حالت رنگ',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
               for (final m in AppThemeMode.values)
                 _PressChip(
                   selected: controller.mode == m,
-                  label: labels[m]!,
+                  label: modeLabels[m]!,
                   onTap: () => controller.setMode(m),
                 ),
             ],
           ),
+          const SizedBox(height: 6),
+          const Text(
+            'حالت «مطابق سیستم» با تنظیم دارک‌مود گوشی هماهنگ می‌شود.',
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.8,
+              color: AppColors.inkSecondary,
+            ),
+          ),
         ],
+      ),
+    );
+  }
+}
+
+/// چیپ انتخاب پوسته — با نقطه‌ی پیش‌نمایش رنگ واقعی (KeepHue می‌کارد
+/// که رنگ نقطه در هر پوسته/حالتی همان بماند که هست).
+class _SkinChip extends StatelessWidget {
+  const _SkinChip({
+    required this.skin,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppSkin skin;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAurora = skin == AppSkin.aurora;
+    return _PressChip(
+      selected: selected,
+      label: isAurora ? 'Aurora — نیلی' : 'Liquid — نارنجی',
+      onTap: onTap,
+      leading: KeepHue(
+        child: Container(
+          width: 11,
+          height: 11,
+          decoration: BoxDecoration(
+            gradient: isAurora
+                ? const LinearGradient(
+                    colors: [Color(0xFF98A7FF), Color(0xFF5166F7)],
+                  )
+                : AppColors.accentGradient,
+            shape: BoxShape.circle,
+          ),
+        ),
       ),
     );
   }

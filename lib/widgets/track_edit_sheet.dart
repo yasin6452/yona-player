@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import '../core/dark_mode.dart' show KeepHue;
 import '../models/track.dart';
 import '../services/tag_editor_service.dart';
 import '../state/library_provider.dart';
@@ -226,20 +227,22 @@ class _TrackEditSheetState extends State<_TrackEditSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.delete_forever_rounded,
-                      color: Color(0xFFE5484D), size: 24),
-                  SizedBox(width: 8),
-                  Text(
-                    'حذف دائمی آهنگ',
-                    style: TextStyle(
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.ink,
+              const KeepHue(
+                child: Row(
+                  children: [
+                    Icon(Icons.delete_forever_rounded,
+                        color: Color(0xFFE5484D), size: 24),
+                    SizedBox(width: 8),
+                    Text(
+                      'حذف دائمی آهنگ',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.ink,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               Text(
@@ -300,8 +303,12 @@ class _TrackEditSheetState extends State<_TrackEditSheet> {
 
       if (ok) {
         // از همه‌ی لیست‌ها، صف پخش و اعلان پاک شود؛ اگر همان آهنگ
-        // در حال پخش بود، پخش‌کننده به آهنگ بعدی می‌رود.
-        await library.removeTrack(widget.track);
+        // در حال پخش بود، پخش‌کننده خودکار به آهنگ بعدی می‌رود.
+        // اگر بازسازی صف برای لحظه‌ای گیر کرد، شیت و UI نباید باز بمانند
+        // (همان «گیر کردن روی صفحه‌ی حذف») — سقفِ انتظار محدود است.
+        await library
+            .removeTrack(widget.track)
+            .timeout(const Duration(seconds: 8), onTimeout: () {});
         library.refresh();
       }
     } catch (e) {
@@ -513,31 +520,34 @@ class _DangerDeleteButton extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       squash: 0.10,
-      child: Container(
-        height: 46,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(23),
-          border: Border.all(
-            color: const Color(0xFFE5484D).withValues(alpha: 0.45),
+      // KeepHue: قرمز «خطر» در هر پوسته‌ای قرمز می‌ماند
+      child: KeepHue(
+        child: Container(
+          height: 46,
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(23),
+            border: Border.all(
+              color: const Color(0xFFE5484D).withValues(alpha: 0.45),
+            ),
           ),
-        ),
-        child: const Center(
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.delete_forever_rounded,
-                  size: 19, color: Color(0xFFE5484D)),
-              SizedBox(width: 8),
-              Text(
-                'حذف دائمی از حافظه‌ی گوشی',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFFE5484D),
+          child: const Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.delete_forever_rounded,
+                    size: 19, color: Color(0xFFE5484D)),
+                SizedBox(width: 8),
+                Text(
+                  'حذف دائمی از حافظه‌ی گوشی',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFFE5484D),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

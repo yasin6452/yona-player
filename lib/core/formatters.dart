@@ -9,6 +9,14 @@ String toFaDigits(String input) => input.replaceAllMapped(
       (m) => _faDigits[int.parse(m.group(0)!)],
     );
 
+/// تبدیل ارقام فارسی/عربی به لاتین: «۲۵» → «25» (برای ورودی عددی کاربر).
+String toEnDigits(String input) => input
+    .replaceAllMapped(RegExp('[۰-۹]'), (m) => '${_faDigits.indexOf(m.group(0)!)}')
+    .replaceAllMapped(
+      RegExp('[٠-٩]'),
+      (m) => '${'٠١٢٣٤٥٦٧٨٩'.indexOf(m.group(0)!)}',
+    );
+
 /// قالب m:ss برای مدت‌زمان‌ها (مثل «7:05» طرح مرجع).
 String formatDuration(Duration d) {
   var total = d.inSeconds;

@@ -18,6 +18,7 @@ class PreferencesService {
   static const _kVolume = 'lull.volume';
   static const _kSpeed = 'lull.speed';
   static const _kThemeMode = 'yona.theme_mode';
+  static const _kThemeSkin = 'yona.theme_skin';
 
   // ---- پرچم‌های «یک بار پرسیده‌شده» برای مجوزها (کلید عمومی) ----
   static const String kNotifAskedKey = 'yona.perm.notif_asked';
@@ -48,8 +49,12 @@ class PreferencesService {
     }
   }
 
-  Future<void> savePlayCounts(Map<int, int> counts) =>
-      _prefs.setString(_kPlayCounts, jsonEncode(counts));
+  /// ذخیره‌ی شمارنده‌ی پخش — کلیدها باید رشته باشند؛ jsonEncode با
+  /// کلیدِ int خطا می‌دهد (باگ قبلی: شمارنده هیچ‌وقت ذخیره نمی‌شد).
+  Future<void> savePlayCounts(Map<int, int> counts) => _prefs.setString(
+        _kPlayCounts,
+        jsonEncode(counts.map((k, v) => MapEntry(k.toString(), v))),
+      );
 
   // ---- پلی‌لیست‌ها ----
   List<Playlist> loadPlaylists() {
@@ -84,6 +89,11 @@ class PreferencesService {
 
   Future<void> saveThemeModeIndex(int index) =>
       _prefs.setInt(_kThemeMode, index);
+
+  // ---- پوسته‌ی تم (۰ Liquid، ۱ Aurora) ----
+  int loadSkinIndex() => _prefs.getInt(_kThemeSkin) ?? 0;
+
+  Future<void> saveSkinIndex(int index) => _prefs.setInt(_kThemeSkin, index);
 
   // ---- حالت خواب (کم‌نور کردن صفحه) ----
   bool loadSleepMode() => _prefs.getBool('yona.sleep_mode') ?? false;

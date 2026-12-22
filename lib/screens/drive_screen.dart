@@ -11,6 +11,7 @@ import '../core/formatters.dart';
 import '../models/track.dart';
 import '../state/library_provider.dart';
 import '../state/player_provider.dart';
+import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/track_artwork.dart';
 
 /// حالت رانندگی — رابط ساده با دکمه‌های بزرگ و ژست‌های لمسی؛
@@ -82,8 +83,9 @@ class _DriveScreenState extends State<DriveScreen> {
     final track = player.currentTrack;
     final c = _DriveColors(night: _night);
 
-    // رنگ‌های این صفحه خودشان شب/روز دارند؛ فیلتر تیره‌ی سراسری خنثی می‌شود
-    return UndoDark(
+    // رنگ‌های این صفحه خودشان شب/روز دارند؛ فقط فیلترِ «تیره» سراسری خنثی
+    // می‌شود (در حالت روشن پوسته‌ی فعال — مثلاً Aurora — روی صفحه می‌ماند).
+    return UndoDarkWhenDark(
       child: Scaffold(
       backgroundColor: c.backgroundTop,
       body: Container(
@@ -107,7 +109,7 @@ class _DriveScreenState extends State<DriveScreen> {
                   const SizedBox(height: 12),
                   _volumeRow(c, player),
                   const SizedBox(height: 12),
-                  _toggleRow(c, player, library, track),
+                  _toggleRow(context, c, player, library, track),
                 ],
               ],
             ),
@@ -404,6 +406,7 @@ class _DriveScreenState extends State<DriveScreen> {
   // ------------------------------------------------------------------
 
   Widget _toggleRow(
+    BuildContext context,
     _DriveColors c,
     PlayerProvider player,
     LibraryProvider library,
@@ -472,7 +475,8 @@ class _DriveScreenState extends State<DriveScreen> {
             colors: c,
             onTap: () {
               HapticFeedback.selectionClick();
-              player.cycleSleepTimer();
+              // تعیین مدت با خود کاربر (دقیقه/ساعت دلخواه)
+              showSleepTimerSheet(context);
             },
           ),
         ),
@@ -490,7 +494,8 @@ class _DriveScreenState extends State<DriveScreen> {
     PlayerProvider player,
     LibraryProvider library,
   ) {
-    final recents = library.recents.take(3).toList();
+    // بیشتر از ۳ آهنگ — تا ۸ آهنگ اخیر نشان داده می‌شود
+    final recents = library.recents.take(8).toList();
     final hasLibrary = library.allTracks.isNotEmpty;
 
     return SingleChildScrollView(
@@ -512,7 +517,17 @@ class _DriveScreenState extends State<DriveScreen> {
             ),
           ),
           const SizedBox(height: 28),
-          if (hasLibrary)
+          if (hasLibrary) ...[
+            // صف = کل لیست (مثل قبل)؛ هم پخش مرتب، هم پخش تصادفی
+            _BigCapsule(
+              label: 'پخش همه‌ی آهنگ‌ها',
+              icon: Icons.play_circle_fill_rounded,
+              onTap: () {
+                _tick();
+                player.playQueue(library.allTracks);
+              },
+            ),
+            const SizedBox(height: 10),
             _BigCapsule(
               label: 'پخش تصادفی همه‌ی آهنگ‌ها',
               icon: Icons.shuffle_rounded,
@@ -521,6 +536,7 @@ class _DriveScreenState extends State<DriveScreen> {
                 player.playQueue(library.allTracks, shuffle: true);
               },
             ),
+          ],
           if (recents.isNotEmpty) ...[
             const SizedBox(height: 26),
             Text(
@@ -536,7 +552,16 @@ class _DriveScreenState extends State<DriveScreen> {
                   colors: c,
                   onTap: () {
                     _tick();
-                    player.playQueue(recents, startIndex: i);
+                    // مثل قبل: صف = کل لیست؛ آهنگِ لمس‌شده فقط نقطه‌ی
+                    // شروع است (نه صفِ ۳تاییِ آهنگ‌های اخیر).
+                    final all = library.allTracks;
+                    final idx =
+                        all.indexWhere((t) => t.id == recents[i].id);
+                    if (idx >= 0) {
+                      player.playQueue(all, startIndex: idx);
+                    } else {
+                      player.playQueue(recents, startIndex: i);
+                    }
                   },
                 ),
               ),

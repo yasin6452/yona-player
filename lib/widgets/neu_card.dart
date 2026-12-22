@@ -86,17 +86,19 @@ class NeuCard extends StatelessWidget {
         ),
       NeuStyle.dark => Builder(
           builder: (context) {
-            if (DarkScope.of(context)) {
-              // برنامه تیره است و فیلتر سراسری رنگ‌ها را برمی‌گرداند؛
-              // پس رنگ کارت را «پیش‌معکوس» می‌دهیم تا بعد از فیلتر همان
-              // زغالی بماند، و محتوای داخلش را از فیلتر خارج می‌کنیم.
+            final scope = DarkScope.maybeOf(context);
+            final pre = scope?.preTransform;
+            if (scope != null && scope.dark && pre != null) {
+              // برنامه تیره است و فیلتر سراسری (تیرگی/پوسته) رنگ‌ها را تغییر
+              // می‌دهد؛ پس رنگ کارت را «پیش‌تبدیل» می‌کنیم تا بعد از فیلتر
+              // همان زغالی بماند، و محتوای داخلش را از فیلتر خارج می‌کنیم.
               return Container(
                 width: width,
                 height: height,
                 alignment: alignment,
                 padding: padding,
                 decoration: BoxDecoration(
-                  color: darkTransform(color ?? AppColors.charcoal),
+                  color: pre(color ?? AppColors.charcoal),
                   borderRadius: BorderRadius.circular(radius),
                   boxShadow: [
                     BoxShadow(

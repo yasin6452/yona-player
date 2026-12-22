@@ -24,14 +24,16 @@ class LullApp extends StatelessWidget {
         final platformDark =
             MediaQuery.platformBrightnessOf(context) == Brightness.dark;
         final dark = controller.isDark(platformDark: platformDark);
+        final theming = controller.activeTheming(dark: dark);
 
         Widget app = Directionality(
           textDirection: TextDirection.rtl,
           child: child!,
         );
-        // حالت تیره: کل خروجی از فیلتر تیره رد می‌شود (dark_mode.dart)
-        if (dark) {
-          app = ColorFiltered(colorFilter: kDarkFilter, child: app);
+        // فیلتر پوسته/تیرگی: در Liquid-روشن هیچ فیلتری لازم نیست (همان
+        // طراحی اصلی)؛ در بقیه حالات کل خروجی از فیلتر رد می‌شود (dark_mode.dart)
+        if (theming.filter != null) {
+          app = ColorFiltered(colorFilter: theming.filter!, child: app);
         }
         // حالت خواب: پوشش کم‌نور روی کل برنامه — لمس‌ها رد می‌شوند
         // و همه‌چیز مثل قبل کار می‌کند، فقط صفحه برای چشم آرام‌تر است.
@@ -56,7 +58,13 @@ class LullApp extends StatelessWidget {
           value: dark
               ? SystemUiOverlayStyle.light
               : SystemUiOverlayStyle.dark,
-          child: DarkScope(dark: dark, child: app),
+          child: DarkScope(
+            dark: dark,
+            undoFilter: theming.undo,
+            preTransform: theming.preTransform,
+            skinNeutralizer: theming.skinNeutralizer,
+            child: app,
+          ),
         );
       },
       theme: _theme(),

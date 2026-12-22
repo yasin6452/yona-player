@@ -71,20 +71,8 @@ class PlayerProvider extends ChangeNotifier {
   bool get sleepActive => sleepRemaining != null;
   int get sleepSettingMinutes => _activeSleepMinutes;
 
-  /// چرخه‌ی گزینه‌ها: خاموش → ۱۵ → ۳۰ → ۴۵ → ۶۰ → خاموش.
-  void cycleSleepTimer() {
-    if (sleepRemaining == null) {
-      startSleepTimer(sleepOptions.first);
-      return;
-    }
-    final next = sleepOptions.indexOf(_activeSleepMinutes) + 1;
-    if (next >= sleepOptions.length) {
-      _stopSleepTimer();
-    } else {
-      startSleepTimer(sleepOptions[next]);
-    }
-  }
-
+  /// شروع تایمر خواب با هر مدت دلخواه (برای گزینه‌های آماده و شیت
+  /// «زمان دلخواه» — دقیقه یا ساعت).
   void startSleepTimer(int minutes) {
     _sleepTicker?.cancel();
     _activeSleepMinutes = minutes;
@@ -102,6 +90,9 @@ class PlayerProvider extends ChangeNotifier {
     });
     notifyListeners();
   }
+
+  /// خاموش‌کردن دستی تایمر خواب (از شیت تایمر خواب).
+  void stopSleepTimer() => _stopSleepTimer();
 
   void _stopSleepTimer() {
     _sleepTicker?.cancel();
